@@ -281,7 +281,7 @@ final class FeedbackEvidencePresenter
             : $session->answers()->whereNull('retry_of_answer_id')->with('question')->orderBy('id')->get();
 
         return collect($answers)
-            ->filter(fn ($answer): bool => $answer instanceof InterviewAnswer && $answer->retry_of_answer_id === null)
+            ->filter(fn (InterviewAnswer $answer): bool => $answer->retry_of_answer_id === null)
             ->values();
     }
 

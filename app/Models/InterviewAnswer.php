@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Schema;
 
 class InterviewAnswer extends Model
@@ -119,7 +120,8 @@ class InterviewAnswer extends Model
         return $this->belongsTo(self::class, 'retry_of_answer_id');
     }
 
-    public function retryAttempts()
+    /** @return HasMany<self, $this> */
+    public function retryAttempts(): HasMany
     {
         return $this->hasMany(self::class, 'retry_of_answer_id')->orderBy('attempt_number');
     }

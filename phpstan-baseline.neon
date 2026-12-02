@@ -25,30 +25,6 @@ parameters:
 			path: app/Console/Commands/CheckDatasetStorage.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$interviewSession\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/ExportFeedbackTrainingData.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$question\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/ExportFeedbackTrainingData.php
-
-		-
-			message: '#^Relation ''interviewSession'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Console/Commands/ExportFeedbackTrainingData.php
-
-		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Console/Commands/ExportFeedbackTrainingData.php
-
-		-
 			message: '#^Using nullsafe property access "\?\-\>difficulty" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 2
@@ -101,18 +77,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Console/Commands/ExportFeedbackTrainingData.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$answers\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/RepairFeedbackCoaching.php
-
-		-
-			message: '#^Relation ''answers'' is not found in App\\Models\\InterviewSession model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Console/Commands/RepairFeedbackCoaching.php
 
 		-
 			message: '#^Relation ''feedback'' is not found in App\\Models\\InterviewSession model\.$#'
@@ -223,12 +187,6 @@ parameters:
 			path: app/Http/Controllers/AdminController.php
 
 		-
-			message: '#^Relation ''category'' is not found in App\\Models\\Question model\.$#'
-			identifier: larastan.relationExistence
-			count: 3
-			path: app/Http/Controllers/AdminController.php
-
-		-
 			message: '#^Relation ''questions'' is not found in App\\Models\\Category model\.$#'
 			identifier: larastan.relationExistence
 			count: 2
@@ -238,12 +196,6 @@ parameters:
 			message: '#^Relation ''user'' is not found in App\\Models\\ActivityLog model\.$#'
 			identifier: larastan.relationExistence
 			count: 2
-			path: app/Http/Controllers/AdminController.php
-
-		-
-			message: '#^Relation ''user'' is not found in App\\Models\\InterviewSession model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
 			path: app/Http/Controllers/AdminController.php
 
 		-
@@ -262,12 +214,6 @@ parameters:
 			message: '#^Relation ''auditLogs'' is not found in App\\Models\\InterviewAnswer model\.$#'
 			identifier: larastan.relationExistence
 			count: 1
-			path: app/Http/Controllers/AdminFeedbackController.php
-
-		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 2
 			path: app/Http/Controllers/AdminFeedbackController.php
 
 		-
@@ -343,12 +289,6 @@ parameters:
 			path: app/Http/Controllers/AdminNotificationController.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$answers\.$#'
-			identifier: property.notFound
-			count: 3
-			path: app/Http/Controllers/AdminSessionController.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$feedback\.$#'
 			identifier: property.notFound
 			count: 1
@@ -367,12 +307,6 @@ parameters:
 			path: app/Http/Controllers/AdminSessionController.php
 
 		-
-			message: '#^Relation ''answers'' is not found in App\\Models\\InterviewSession model\.$#'
-			identifier: larastan.relationExistence
-			count: 2
-			path: app/Http/Controllers/AdminSessionController.php
-
-		-
 			message: '#^Relation ''feedback'' is not found in App\\Models\\InterviewSession model\.$#'
 			identifier: larastan.relationExistence
 			count: 2
@@ -382,12 +316,6 @@ parameters:
 			message: '#^Relation ''session'' is not found in App\\Models\\Score model\.$#'
 			identifier: larastan.relationExistence
 			count: 1
-			path: app/Http/Controllers/AdminSessionController.php
-
-		-
-			message: '#^Relation ''user'' is not found in App\\Models\\InterviewSession model\.$#'
-			identifier: larastan.relationExistence
-			count: 5
 			path: app/Http/Controllers/AdminSessionController.php
 
 		-
@@ -439,12 +367,6 @@ parameters:
 			path: app/Http/Controllers/AdminUserController.php
 
 		-
-			message: '#^Relation ''interviewSession'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 3
-			path: app/Http/Controllers/AdminUserController.php
-
-		-
 			message: '#^Relation ''learningModule'' is not found in App\\Models\\LearningProgress model\.$#'
 			identifier: larastan.relationExistence
 			count: 1
@@ -458,12 +380,6 @@ parameters:
 
 		-
 			message: '#^Relation ''messages'' is not found in App\\Models\\ChatbotConversation model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Http/Controllers/AdminUserController.php
-
-		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewAnswer model\.$#'
 			identifier: larastan.relationExistence
 			count: 1
 			path: app/Http/Controllers/AdminUserController.php
@@ -649,18 +565,6 @@ parameters:
 			path: app/Http/Controllers/InterviewController.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$interviewSession\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Controllers/InterviewController.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$question\.$#'
-			identifier: property.notFound
-			count: 17
-			path: app/Http/Controllers/InterviewController.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$country\.$#'
 			identifier: property.notFound
 			count: 1
@@ -805,18 +709,6 @@ parameters:
 			path: app/Http/Controllers/InterviewController.php
 
 		-
-			message: '#^Relation ''interviewSession'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 2
-			path: app/Http/Controllers/InterviewController.php
-
-		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 8
-			path: app/Http/Controllers/InterviewController.php
-
-		-
 			message: '#^Strict comparison using \!\=\= between int\<0, max\> and null will always evaluate to true\.$#'
 			identifier: notIdentical.alwaysTrue
 			count: 1
@@ -856,12 +748,6 @@ parameters:
 			message: '#^Access to an undefined property App\\Models\\Feedback\:\:\$score_id\.$#'
 			identifier: property.notFound
 			count: 1
-			path: app/Http/Controllers/UserController.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$answers\.$#'
-			identifier: property.notFound
-			count: 2
 			path: app/Http/Controllers/UserController.php
 
 		-
@@ -1003,12 +889,6 @@ parameters:
 			path: app/Http/Controllers/UserController.php
 
 		-
-			message: '#^Relation ''answers'' is not found in App\\Models\\InterviewSession model\.$#'
-			identifier: larastan.relationExistence
-			count: 4
-			path: app/Http/Controllers/UserController.php
-
-		-
 			message: '#^Relation ''feedback'' is not found in App\\Models\\InterviewSession model\.$#'
 			identifier: larastan.relationExistence
 			count: 3
@@ -1028,12 +908,6 @@ parameters:
 
 		-
 			message: '#^Relation ''messages'' is not found in App\\Models\\ChatbotConversation model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Http/Controllers/UserController.php
-
-		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewSession model\.$#'
 			identifier: larastan.relationExistence
 			count: 1
 			path: app/Http/Controllers/UserController.php
@@ -1153,19 +1027,7 @@ parameters:
 			path: app/Models/UserOnboardingProgress.php
 
 		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 4
-			path: app/Jobs/GenerateAnswerProviderFeedback.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$feedback\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Jobs/GenerateInterviewFeedback.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$user\.$#'
 			identifier: property.notFound
 			count: 1
 			path: app/Jobs/GenerateInterviewFeedback.php
@@ -1181,24 +1043,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Jobs/GenerateInterviewFeedback.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$user\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/PreparedAnswerReviewService.php
-
-		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 3
-			path: app/Services/PreparedAnswerReviewService.php
-
-		-
-			message: '#^Relation ''user'' is not found in App\\Models\\InterviewSession model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Services/PreparedAnswerReviewService.php
 
 		-
 			message: '#^Called ''env'' outside of the config directory which returns null when the config is cached, use ''config''\.$#'
@@ -1453,18 +1297,6 @@ parameters:
 			path: app/Services/AiProviderEvaluationService.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$interviewSession\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/AiProviderEvaluationService.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$question\.$#'
-			identifier: property.notFound
-			count: 3
-			path: app/Services/AiProviderEvaluationService.php
-
-		-
 			message: '#^Called ''env'' outside of the config directory which returns null when the config is cached, use ''config''\.$#'
 			identifier: larastan.noEnvCallsOutsideOfConfig
 			count: 1
@@ -1474,18 +1306,6 @@ parameters:
 			message: '#^Offset 0 on non\-empty\-list\<string\> on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.offset
 			count: 1
-			path: app/Services/AiProviderEvaluationService.php
-
-		-
-			message: '#^Relation ''interviewSession'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 2
-			path: app/Services/AiProviderEvaluationService.php
-
-		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 4
 			path: app/Services/AiProviderEvaluationService.php
 
 		-
@@ -1573,32 +1393,8 @@ parameters:
 			path: app/Services/CoachReliabilityService.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$question\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Services/DetailedFeedbackReviewService.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$answers\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/DetailedFeedbackReviewService.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$feedback\.$#'
 			identifier: property.notFound
-			count: 2
-			path: app/Services/DetailedFeedbackReviewService.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$user\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/DetailedFeedbackReviewService.php
-
-		-
-			message: '#^Relation ''answers'' is not found in App\\Models\\InterviewSession model\.$#'
-			identifier: larastan.relationExistence
 			count: 2
 			path: app/Services/DetailedFeedbackReviewService.php
 
@@ -1609,28 +1405,10 @@ parameters:
 			path: app/Services/DetailedFeedbackReviewService.php
 
 		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Services/DetailedFeedbackReviewService.php
-
-		-
-			message: '#^Relation ''user'' is not found in App\\Models\\InterviewSession model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Services/DetailedFeedbackReviewService.php
-
-		-
 			message: '#^Using nullsafe property access "\?\-\>coaching_summary" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Services/DetailedFeedbackReviewService.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$question\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Services/EvidenceBasedCoachingService.php
 
 		-
 			message: '#^Comparison operation "\>" between int\<8, 9\> and 0 is always true\.$#'
@@ -1673,18 +1451,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Services/EvidenceBasedCoachingService.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$answers\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/InterviewSessionScoreRefreshService.php
-
-		-
-			message: '#^Relation ''answers'' is not found in App\\Models\\InterviewSession model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Services/InterviewSessionScoreRefreshService.php
 
 		-
 			message: '#^Relation ''session'' is not found in App\\Models\\Score model\.$#'
@@ -1873,12 +1639,6 @@ parameters:
 			path: app/Services/TranscriptService.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$question\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/TrustworthyAssessmentService.php
-
-		-
 			message: '#^Comparison operation "\<\=" between 0\.8\|0\.9\|1\.0 and 0 is always false\.$#'
 			identifier: smallerOrEqual.alwaysFalse
 			count: 1
@@ -1951,18 +1711,6 @@ parameters:
 			path: app/Support/DatabaseIdSequences.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\InterviewAnswer\:\:\$question\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Support/FeedbackCoachingRepair.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$answers\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Support/FeedbackCoachingRepair.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$feedback\.$#'
 			identifier: property.notFound
 			count: 1
@@ -1973,18 +1721,6 @@ parameters:
 			identifier: larastan.relationExistence
 			count: 1
 			path: app/Support/FeedbackCoachingRepair.php
-
-		-
-			message: '#^Relation ''question'' is not found in App\\Models\\InterviewAnswer model\.$#'
-			identifier: larastan.relationExistence
-			count: 1
-			path: app/Support/FeedbackCoachingRepair.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$answers\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Support/FeedbackEvidencePresenter.php
 
 		-
 			message: '#^Parameter \#1 \$callback of method Illuminate\\Support\\Collection\<\(int\|string\),mixed\>\:\:map\(\) contains unresolvable type\.$#'
@@ -2009,12 +1745,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Support/FeedbackEvidencePresenter.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$answers\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Support/FeedbackReportPresenter.php
 
 		-
 			message: '#^Access to an undefined property App\\Models\\InterviewSession\:\:\$feedback\.$#'

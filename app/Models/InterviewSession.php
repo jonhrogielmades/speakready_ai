@@ -140,7 +140,8 @@ class InterviewSession extends Model
         return InterviewerAvatar::normalize(is_string($value) ? $value : null);
     }
 
-    public function user()
+    /** @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }

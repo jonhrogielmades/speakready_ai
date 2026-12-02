@@ -1098,7 +1098,7 @@ class DetailedFeedbackReviewService
  {
  if ($session->relationLoaded('answers')) {
  return $session->answers
- ->filter(fn ($answer): bool => $answer instanceof InterviewAnswer && ($answer->retry_of_answer_id?? null) === null)
+ ->filter(fn (InterviewAnswer $answer): bool => ($answer->retry_of_answer_id?? null) === null)
  ->values();
  }
 
