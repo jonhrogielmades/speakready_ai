@@ -149,6 +149,19 @@ class InterviewHumanReviewController extends Controller
         }
 
         $reviewer = $matches->first();
+        if ($validated['reviewer_role'] === 'instructor' && ! $reviewer->isVerifiedInstructor()) {
+            throw ValidationException::withMessages([
+                'reviewer_email' => 'This account has not been verified as an instructor by an administrator. Invite them as a peer or ask an administrator to verify their credentials.',
+            ]);
+        }
+        $existingInvite = InterviewReviewInvite::where('interview_session_id', $session->id)
+            ->where('reviewer_user_id', $reviewer->id)
+            ->first();
+        if ($existingInvite && $existingInvite->reviewer_role !== $validated['reviewer_role'] && $existingInvite->feedback()->exists()) {
+            throw ValidationException::withMessages([
+                'reviewer_role' => 'The reviewer role cannot be changed after feedback has been submitted.',
+            ]);
+        }
         InterviewReviewInvite::updateOrCreate(
             ['interview_session_id' => $session->id, 'reviewer_user_id' => $reviewer->id],
             ['invited_by_user_id' => Auth::id(), 'reviewer_role' => $validated['reviewer_role'], 'revoked_at' => null]
@@ -172,6 +185,7 @@ class InterviewHumanReviewController extends Controller
         $invites = InterviewReviewInvite::with('session.user')
             ->where('reviewer_user_id', Auth::id())
             ->whereNull('revoked_at')
+            ->when(! Auth::user()->isVerifiedInstructor(), fn ($query) => $query->where('reviewer_role', 'peer'))
             ->orderByDesc('created_at')
             ->get();
 
@@ -244,6 +258,7 @@ class InterviewHumanReviewController extends Controller
         $reviewer = InterviewReviewInvite::where('interview_session_id', $video->interview_session_id)
             ->where('reviewer_user_id', Auth::id())
             ->whereNull('revoked_at')
+            ->when(! Auth::user()->isVerifiedInstructor(), fn ($query) => $query->where('reviewer_role', 'peer'))
             ->exists();
         abort_unless($owner || $reviewer, 403);
         abort_unless(
@@ -273,7 +288,9 @@ class InterviewHumanReviewController extends Controller
     private function assertReviewer(InterviewReviewInvite $invite): void
     {
         abort_unless(
-            (int) $invite->reviewer_user_id === (int) Auth::id() && $invite->revoked_at === null,
+            (int) $invite->reviewer_user_id === (int) Auth::id()
+                && $invite->revoked_at === null
+                && ($invite->reviewer_role === 'peer' || Auth::user()->isVerifiedInstructor()),
             403
         );
     }

@@ -113,4 +113,20 @@ class TranscriptServiceTest extends TestCase
         $this->assertSame(2, $breakdown['you know']);
         $this->assertArrayNotHasKey('actually', $breakdown);
     }
+
+    public function test_it_counts_all_five_requested_filler_terms_directly_from_a_transcript(): void
+    {
+        $breakdown = TranscriptService::fillerWordBreakdown(
+            'Um, uh, like, actually, you know, I umm paused. The human liked the actual outcome.'
+        );
+
+        $this->assertSame([
+            'um' => 2,
+            'uh' => 1,
+            'like' => 1,
+            'actually' => 1,
+            'you know' => 1,
+        ], $breakdown);
+        $this->assertSame(6, TranscriptService::countFillerWords('Um, uh, like, actually, you know, umm.'));
+    }
 }

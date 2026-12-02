@@ -20,6 +20,11 @@ $starSelfReviews = collect(data_get($gameResult, 'goal_breakdown.per_question', 
  @else
  <span>Keyword cues were found for your marked parts.</span>
  @endif
+ @foreach((array) ($review['keyword_tags'] ?? []) as $part => $tags)
+ @foreach((array) $tags as $tag)
+ <span style="display:inline-block;border:1px solid var(--bd);border-radius:999px;padding:2px 7px;margin:3px 3px 0 0;font-size:.75rem;">{{ ucfirst($part) }}: {{ $tag }}</span>
+ @endforeach
+ @endforeach
  </div>
  @endforeach
  <p style="font-size:.75rem;color:var(--tx3);margin:5px 0 0;">Keyword cues support self-review; they do not change the challenge score.</p>

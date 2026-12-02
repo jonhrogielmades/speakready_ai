@@ -42,7 +42,7 @@
     style="font-size:.85rem"
     data-bs-toggle="modal"
     data-bs-target="#datasetsModal"
-    title="Review and import reliable interview question packs"
+    title="Review source references and import interview question packs"
 >
     <i class="fa-solid fa-globe me-1"></i>
     Interview Question Sources

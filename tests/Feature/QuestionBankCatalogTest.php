@@ -7,6 +7,7 @@ use App\Models\Question;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class QuestionBankCatalogTest extends TestCase
@@ -38,5 +39,60 @@ class QuestionBankCatalogTest extends TestCase
         $export->assertOk();
         $this->assertStringContainsString('Model Exemplar Answer', $export->streamedContent());
         $this->assertStringContainsString('I listened and confirmed the issue.', $export->streamedContent());
+    }
+
+    public function test_admin_can_import_the_source_linked_practice_pack_without_duplicates(): void
+    {
+        Storage::fake('datasets');
+        $admin = User::factory()->create(['is_admin' => true, 'status' => 'active']);
+
+        $this->actingAs($admin)->post(route('admin.questions.import-dataset'), [
+            'dataset' => 'structured_public_competencies',
+        ])->assertRedirect(route('admin.questions'));
+
+        $this->assertSame(27, Question::query()
+            ->whereNull('interview_session_id')
+            ->where('source_type', 'curated_public_competency_practice')
+            ->count());
+        $this->assertDatabaseHas('questions', [
+            'industry' => 'Healthcare',
+            'seniority' => 'senior',
+            'type' => 'Technical',
+            'source_type' => 'curated_public_competency_practice',
+        ]);
+        $this->actingAs($admin)->get(route('admin.questions'))
+            ->assertOk()
+            ->assertSee('Competency reference (question and answer written for practice)');
+
+        $this->actingAs($admin)->post(route('admin.questions.import-dataset'), [
+            'dataset' => 'structured_public_competencies',
+        ])->assertRedirect(route('admin.questions'));
+
+        $this->assertSame(27, Question::query()->where('source_type', 'curated_public_competency_practice')->count());
+    }
+
+    public function test_admin_local_question_generation_preserves_pack_metadata(): void
+    {
+        Storage::fake('datasets');
+        $admin = User::factory()->create(['is_admin' => true, 'status' => 'active']);
+        $category = Category::create([
+            'title' => 'Job Interview',
+            'description' => 'Practice',
+            'status' => 'active',
+            'type' => 'core',
+        ]);
+
+        $response = $this->actingAs($admin)->postJson(route('admin.questions.ai-generate'), [
+            'category_id' => $category->id,
+            'position' => 'Software Engineer',
+            'difficulty' => 'Hard',
+            'ai_provider' => 'local',
+            'dataset' => 'structured_public_competencies',
+        ])->assertOk()->assertJsonPath('source_type', 'curated_public_competency_practice');
+
+        $this->assertSame('IT and Digital', $response->json('industry'));
+        $this->assertSame('senior', $response->json('seniority'));
+        $this->assertNotEmpty($response->json('exemplar_answer'));
+        $this->assertStringStartsWith('https://', $response->json('source_url'));
     }
 }

@@ -17,6 +17,26 @@ final class AudioAcousticAnalysisService
     private const FRAME_SECONDS = 0.02;
     private const PAUSE_SECONDS = 0.30;
 
+    /**
+     * Use decoded fractional seconds for elapsed WPM only when they agree with
+     * the server-verified, whole-second recording duration.
+     */
+    public static function elapsedPaceDurationSeconds(array $analysis, int $verifiedRoundedSeconds): float
+    {
+        if ($verifiedRoundedSeconds <= 0 || ($analysis['status'] ?? null) !== 'measured'
+            || ! is_numeric($analysis['analyzed_seconds'] ?? null)) {
+            return (float) $verifiedRoundedSeconds;
+        }
+
+        $decodedSeconds = (float) $analysis['analyzed_seconds'];
+        if (! is_finite($decodedSeconds) || $decodedSeconds < 1.0
+            || abs($decodedSeconds - $verifiedRoundedSeconds) > 0.55) {
+            return (float) $verifiedRoundedSeconds;
+        }
+
+        return $decodedSeconds;
+    }
+
     public function analyze(UploadedFile $audioFile, ?int $verifiedDurationSeconds = null): array
     {
         $path = $audioFile->getRealPath();
@@ -165,6 +185,11 @@ final class AudioAcousticAnalysisService
         }
 
         $threshold = max(0.004, min($high * 0.8, $floor + max(0.003, ($high - $floor) * 0.25)));
+        if ($floor >= 0.01 && $floor >= $high * 0.20) {
+            // When quiet speech fills the low-energy quantile, keep it in the
+            // pitch and volume profile instead of calling it silence.
+            $threshold = min($threshold, $floor * 0.8);
+        }
         $active = array_map(static fn (float $energy): bool => $energy >= $threshold, $energies);
 
         // Fill brief gaps inside an utterance; longer silent runs remain pauses.
@@ -267,8 +292,10 @@ final class AudioAcousticAnalysisService
 
         $bestCorrelation = 0.0;
         $bestLag = null;
-        $minLag = (int) floor($sampleRate / 320);
-        $maxLag = min($windowSamples - 2, (int) ceil($sampleRate / 80));
+        // Include higher and lower adult voice fundamentals. A narrower band
+        // can mistake a higher voice for its octave-lower autocorrelation peak.
+        $minLag = (int) floor($sampleRate / 500);
+        $maxLag = min($windowSamples - 2, (int) ceil($sampleRate / 70));
         for ($lag = $minLag; $lag <= $maxLag; $lag++) {
             $dot = $left = $right = 0.0;
             for ($index = 0; $index < $windowSamples - $lag; $index++) {

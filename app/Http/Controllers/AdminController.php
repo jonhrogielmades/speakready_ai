@@ -16,6 +16,7 @@ use App\Models\ModuleChapter;
 use App\Services\AIService;
 use App\Services\CsvExportService;
 use App\Services\InterviewQuestionAlignmentService;
+use App\Services\QuestionBankMetadataService;
 use App\Services\QuestionDatasetProvider;
 use App\Services\UserContentUpdateNotificationService;
 use App\Support\ModuleChapterHtml;
@@ -650,6 +651,14 @@ class AdminController extends Controller
   $generatedText = trim((string) ($generation['questions'][0]?? ''));
  if ($generatedText!== '') {
  $questionRecord['question_text'] = $generatedText;
+ $questionRecord['expected_guide'] = null;
+ $questionRecord['exemplar_answer'] = null;
+ $questionRecord['mapped_skills'] = [];
+ $questionRecord['industry'] = QuestionBankMetadataService::industry(['role' => $position]);
+ $questionRecord['seniority'] = 'all';
+ $questionRecord['source_name'] = 'AI-generated interview question';
+ $questionRecord['source_url'] = null;
+ $questionRecord['source_type'] = 'ai_generated';
  $source = 'ai';
   $providerUsed = (string) ($generation['provider']?? $requestedProvider);
   if ($providerUsed!== $requestedProvider) {
@@ -683,6 +692,7 @@ class AdminController extends Controller
  ''
  )?? $this->fallbackInterviewQuestion($category, $position, $difficulty);
  $questionRecord['expected_guide'] = null;
+ $questionRecord['exemplar_answer'] = null;
  $questionRecord['mapped_skills'] = [];
  $questionRecord['source_name'] = 'SpeakReady role-specific fallback';
  $questionRecord['source_url'] = null;
@@ -703,6 +713,9 @@ class AdminController extends Controller
  'type' => in_array($questionRecord['type']?? null, self::QUESTION_TYPES, true)? $questionRecord['type']: 'Behavioral',
  'difficulty' => $difficulty,
  'expected_guide' => $questionRecord['expected_guide']?? null,
+ 'industry' => QuestionBankMetadataService::industry($questionRecord),
+ 'seniority' => QuestionBankMetadataService::seniority($questionRecord),
+ 'exemplar_answer' => $questionRecord['exemplar_answer']?? null,
  'mapped_skills' => $questionRecord['mapped_skills']?? ($dataset['default_skills']?? []),
  'source_name' => $questionRecord['source_name']?? null,
  'source_url' => $questionRecord['source_url']?? null,
@@ -789,7 +802,7 @@ class AdminController extends Controller
  ])
  ->prepend([
  'key' => 'local',
- 'label' => 'Reliable source (instant)',
+ 'label' => 'Question source (instant)',
  'enabled' => true,
  'is_default' => $defaultProvider === 'local',
  ])

@@ -61,6 +61,7 @@
             <p style="font-size:0.95rem;color:var(--tx2);margin:0;">Manage users, track performance, and broadcast announcements.</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            <a href="{{ route('admin.review-instructors.index') }}" class="btn btn-outline-primary"><i class="fa-solid fa-user-check me-2"></i>Instructor verification</a>
             <a
                 href="{{ $showTrashed ? route('admin.users.index') : route('admin.users.index', ['trashed' => 1]) }}"
                 class="btn btn-outline-secondary"

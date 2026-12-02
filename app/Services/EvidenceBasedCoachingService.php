@@ -38,6 +38,7 @@ final class EvidenceBasedCoachingService
  $acousticStatus = (string) ($acoustic['status']?? 'not_measured');
  $acousticAvailable = in_array($acousticStatus, ['measured', 'partial'], true);
  $acousticComplete = $acousticStatus === 'measured';
+ $paceDurationSeconds = AudioAcousticAnalysisService::elapsedPaceDurationSeconds($acoustic, $duration);
  $pauseAdjustedSeconds = $acousticComplete && is_numeric($acoustic['pause_adjusted_seconds']?? null)
  ? max(0.0, (float) $acoustic['pause_adjusted_seconds']): 0.0;
   $pauseAdjustedRate = $deliveryMeasured && $pauseAdjustedSeconds >= 1
@@ -51,7 +52,8 @@ final class EvidenceBasedCoachingService
  'source' => $deliveryMeasured? 'server_audio_and_transcript': null,
  'word_count' => $deliveryMeasured? $wordCount: null,
  'duration_seconds' => $deliveryMeasured? $duration: null,
- 'wpm' => $deliveryMeasured? (int) round(($wordCount / max(1, $duration)) * 60): null,
+ 'pace_duration_seconds' => $deliveryMeasured? $paceDurationSeconds: null,
+ 'wpm' => $deliveryMeasured? (int) round(($wordCount / max(1, $paceDurationSeconds)) * 60): null,
   'pause_adjusted_wpm' => $pauseAdjustedWpm,
  'pause_count' => $acousticAvailable? $this->boundedInt($acoustic['pause_count']?? 0, 0, 500): null,
  'acoustic' => $acousticAvailable? $acoustic: ['status' => 'not_measured'],
@@ -645,6 +647,7 @@ final class EvidenceBasedCoachingService
  'tips' => $tips,
  'evidence' => array_merge($this->acousticDeliveryEvidence($delivery), [
  'duration_seconds' => $delivery['duration_seconds']?? null,
+ 'pace_duration_seconds' => $delivery['pace_duration_seconds']?? null,
  'wpm' => $delivery['wpm']?? null,
  'word_count' => $wordCount,
  'filler_total' => $total,

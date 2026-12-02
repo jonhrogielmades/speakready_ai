@@ -237,7 +237,13 @@
                 @if($q->source_name)
                 <div class="mt-3 text-start" style="font-size:.8rem;color:var(--tx3);">
                     <i class="fa-solid fa-link me-1"></i>
-                    Source:
+                    @if($q->source_type === 'curated_public_competency_practice')
+                        Competency reference (question and answer written for practice):
+                    @elseif(in_array($q->source_type, ['speakready_imported_question_archive', 'speakready_reliable_question_bank'], true))
+                        Imported archive reference (item not independently reviewed):
+                    @else
+                        Source:
+                    @endif
                     @if($q->source_url)
                         <a href="{{ $q->source_url }}" target="_blank" rel="noopener" class="text-info">{{ $q->source_name }}</a>
                     @else

@@ -42,6 +42,7 @@ class QuestionDatasetProvider
  ];
 
  private static?array $storageQuestionBank = null;
+ private static?object $storageQuestionBankDisk = null;
  private static?array $datasetCache = null;
 
  public static function all(): array
@@ -57,7 +58,7 @@ class QuestionDatasetProvider
  'category' => 'Job Interview',
  'country' => 'Philippines',
  'source_type' => 'career_question_bank',
- 'description' => 'Common interview questions and answer guidance from career platforms.',
+ 'description' => 'General practice prompts, a source-linked structured starter pack, and an imported private archive. Archive records require individual review before they are treated as authoritative.',
  'sources' => [
  [
  'name' => 'Michael Page Career Advice',
@@ -205,6 +206,17 @@ class QuestionDatasetProvider
  ],
  ],
  ]);
+
+ $structured = StructuredInterviewQuestionBank::dataset();
+ $datasets['ph_job_interview']['questions'] = self::uniqueQuestionRows(array_merge(
+ $structured['questions'],
+ $datasets['ph_job_interview']['questions']
+ ));
+ $datasets['ph_job_interview']['sources'] = array_merge(
+ $datasets['ph_job_interview']['sources'],
+ $structured['sources']
+ );
+ $datasets[$structured['key']] = $structured;
 
  if (! app()->runningUnitTests()) {
  self::$datasetCache = $datasets;
@@ -558,9 +570,9 @@ class QuestionDatasetProvider
   'industry' => trim((string) ($question['industry']?? '')),
   'seniority' => trim((string) ($question['seniority']?? '')),
  'mapped_skills' => array_values(array_filter((array) $mappedSkills)),
- 'source_name' => $primarySource['name']?? 'SpeakReady reliable question bank',
+ 'source_name' => $primarySource['name']?? 'SpeakReady imported question archive',
  'source_url' => $primarySource['url']?? null,
- 'source_type' => 'speakready_reliable_question_bank',
+ 'source_type' => 'speakready_imported_question_archive',
  'source_keys' => $sourceKeys,
  'dataset_record_id' => $question['id']?? null,
  'provenance' => $question['provenance']?? 'adapted_practice_prompt',
@@ -596,7 +608,7 @@ class QuestionDatasetProvider
  $sources[] = [
  'name' => $source['name']?? $sourceKey,
  'url' => $source['url']?? null,
- 'note' => 'Reliable question source snapshot: '.($source['reliability']?? $source['source_type']?? 'source-backed'),
+ 'note' => 'Imported source reference; individual question wording and answers have not been independently reviewed.',
  ];
  $seen[$dedupeKey] = true;
  }
@@ -606,12 +618,13 @@ class QuestionDatasetProvider
 
  private static function storageQuestionBank(): array
  {
- if (self::$storageQuestionBank!== null) {
- return self::$storageQuestionBank;
- }
-
  try {
  $disk = Storage::disk('datasets');
+ if (self::$storageQuestionBank !== null && self::$storageQuestionBankDisk === $disk) {
+ return self::$storageQuestionBank;
+ }
+ self::$storageQuestionBankDisk = $disk;
+ self::$storageQuestionBank = null;
  $manifestPath = self::latestQuestionBankManifestPath($disk);
  if (! $manifestPath) {
  return self::$storageQuestionBank = [];
@@ -663,7 +676,7 @@ class QuestionDatasetProvider
  'questions' => $questions,
  ];
  } catch (Throwable $exception) {
- Log::warning('Reliable question bank could not be loaded; using built-in question sets.', [
+ Log::warning('Imported question archive could not be loaded; using built-in question sets.', [
  'error' => $exception->getMessage(),
  ]);
 
@@ -767,8 +780,10 @@ class QuestionDatasetProvider
  $score += 8;
  }
 
- if (str_contains($sourceType, 'speakready_reliable_question_bank')) {
- $score += 18;
+ if ($sourceType === 'curated_public_competency_practice') {
+ $score += 24;
+ } elseif (str_contains($sourceType, 'speakready_imported_question_archive') || str_contains($sourceType, 'speakready_reliable_question_bank')) {
+ $score += 6;
  } elseif (str_contains($sourceType, 'official') || str_contains($sourceType, 'competency')) {
  $score += 12;
  } elseif ($sourceType!== '') {
@@ -1103,14 +1118,42 @@ class QuestionDatasetProvider
  ->map(fn (array $source) => "- {$source['name']}: ".($source['url']?? 'private source snapshot')." ({$source['note']})")
  ->implode("\n");
 
- $examples = collect($dataset['questions']?? [])
- ->take(8)
- ->map(fn (array $question) => "- {$question['question_text']} [{$question['type']}, {$question['difficulty']}]")
- ->implode("\n");
+ $examplesByIndustry = [];
+ $exampleCounts = [];
+ foreach (($dataset['questions']?? []) as $question) {
+ if (! is_array($question) || trim((string) ($question['question_text']?? '')) === '') {
+ continue;
+ }
+ $industry = QuestionBankMetadataService::industry($question);
+ if (($exampleCounts[$industry]?? 0) >= 2) {
+ continue;
+ }
+ $examplesByIndustry[] = "- {$question['question_text']} [{$question['type']}, {$question['difficulty']}, {$industry}]";
+ $exampleCounts[$industry] = ($exampleCounts[$industry]?? 0) + 1;
+ if (count($examplesByIndustry) >= 8) {
+ break;
+ }
+ }
+ if (count($examplesByIndustry) < 8) {
+ foreach (($dataset['questions']?? []) as $question) {
+ if (! is_array($question) || trim((string) ($question['question_text']?? '')) === '') {
+ continue;
+ }
+ $industry = QuestionBankMetadataService::industry($question);
+ $example = "- {$question['question_text']} [{$question['type']}, {$question['difficulty']}, {$industry}]";
+ if (! in_array($example, $examplesByIndustry, true)) {
+ $examplesByIndustry[] = $example;
+ }
+ if (count($examplesByIndustry) >= 8) {
+ break;
+ }
+ }
+ }
+ $examples = implode("\n", $examplesByIndustry);
  $questionBank = $dataset['storage_question_bank']?? null;
- $questionBankSummary = is_array($questionBank)? "Reliable question-bank version: ".($questionBank['version']?? 'unknown')."; normalized records connected to this source dataset: ".($questionBank['records_used']?? 0)."; manifest: ".($questionBank['manifest_path']?? 'private dataset manifest')."\n": '';
+ $questionBankSummary = is_array($questionBank)? "Imported private question-bank version: ".($questionBank['version']?? 'unknown')."; normalized records connected to this source dataset: ".($questionBank['records_used']?? 0)."; individual records have not been independently reviewed.\n": '';
 
- return "Source dataset: {$dataset['name']}\n". "Description: {$dataset['description']}\n". $questionBankSummary. "Trusted public sources:\n{$sources}\n". "Representative question patterns:\n{$examples}\n". "Rules: Generate role-relevant practice questions grounded in these sources. Do not claim the wording is a direct quote from a source unless it exactly is. Do not claim to reproduce confidential, leaked, or actual protected exam items. If the source is an official FAQ or competency standard, adapt the same topic or competency into an interview-practice question.";
+ return "Source dataset: {$dataset['name']}\n". "Description: {$dataset['description']}\n". $questionBankSummary. "Source references (check each record's provenance):\n{$sources}\n". "Representative question patterns:\n{$examples}\n". "Rules: Generate role-relevant practice questions grounded in these sources. Do not claim the wording is a direct quote from a source unless it exactly is. Do not claim to reproduce confidential, leaked, or actual protected exam items. If the source is an official FAQ or competency standard, adapt the same topic or competency into an interview-practice question.";
  }
 
  public static function sourceMetadata(array $dataset): array

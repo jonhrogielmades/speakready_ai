@@ -90,7 +90,7 @@ class QuestionRecommendationPipelineTest extends TestCase
  $this->assertCount(1, $matches);
  $this->assertSame('Tell me about a time you resolved a conflict between employees.', $matches[0]['question_text']);
  $this->assertSame('Behavioral', $matches[0]['type']);
- $this->assertSame('speakready_reliable_question_bank', $matches[0]['source_type']);
+ $this->assertSame('speakready_imported_question_archive', $matches[0]['source_type']);
  $this->assertSame('lexical_similarity', $matches[0]['selection_pipeline']);
  $this->assertTrue(app(QuestionRecommendationService::class)->indexQuality()['production_ready']);
  $this->assertFalse($matches[0]['accuracy_guaranteed']);

@@ -25,5 +25,12 @@ $starSelfReview = $savedStarChoices === null ? null : \App\Services\StarSelfAsse
  @else
  <p style="color:var(--tx2);font-size:.8rem;margin:10px 0 0;">Your marked parts have matching transcript keyword cues.</p>
  @endif
+ <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;font-size:.76rem;" aria-label="STAR transcript keyword tags">
+ @foreach($starSelfReview['keyword_tags'] as $part => $tags)
+ @foreach($tags as $tag)
+ <span style="border:1px solid var(--bd);border-radius:999px;padding:2px 7px;color:var(--tx2);">{{ ucfirst($part) }}: {{ $tag }}</span>
+ @endforeach
+ @endforeach
+ </div>
  @endif
 </section>

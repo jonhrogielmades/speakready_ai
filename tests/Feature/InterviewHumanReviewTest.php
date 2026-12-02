@@ -12,6 +12,7 @@ use App\Models\InterviewSession;
 use App\Models\Question;
 use App\Models\User;
 use App\Services\AccountDeletionService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -60,6 +61,13 @@ class InterviewHumanReviewTest extends TestCase
         [$owner, $session, $question] = $this->completedAnswer();
         $reviewer = User::factory()->create(['is_admin' => false, 'status' => 'active']);
         $other = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $admin = User::factory()->create(['is_admin' => true, 'status' => 'active']);
+        $this->actingAs($admin)->post(route('admin.review-instructors.verify', $reviewer), [
+            'affiliation' => 'Campus Career Center',
+            'verification_basis' => 'Confirmed through the official staff directory.',
+            'verification_confirmed' => '1',
+        ])->assertRedirect(route('admin.review-instructors.index'));
+        $reviewer->refresh();
         $this->actingAs($owner)->postJson(route('interview.human-review.video.upload', [$session, $question]), [
             'video' => $this->sampleVideo(), 'duration_seconds' => 24,
         ])->assertOk();
@@ -87,11 +95,97 @@ class InterviewHumanReviewTest extends TestCase
         $this->assertSame(12, $feedback->timecodes->first()->at_seconds);
         $this->actingAs($owner)->get(route('interview.human-review.owner', $session))
             ->assertOk()->assertSee('State the action here.');
+        $this->actingAs($owner)->post(route('interview.human-review.invite.store', $session), [
+            'reviewer_email' => $reviewer->email, 'reviewer_role' => 'peer',
+        ])->assertSessionHasErrors('reviewer_role');
+        $this->assertSame('instructor', $invite->fresh()->reviewer_role);
 
         $payload['timecodes'][0]['at_seconds'] = 25;
         $this->actingAs($reviewer)->post(route('interview.human-review.feedback', [$invite, $video]), $payload)
             ->assertSessionHasErrors('timecodes');
         $this->assertSame(12, $feedback->fresh()->timecodes->first()->at_seconds);
+    }
+
+    public function test_only_an_admin_can_verify_an_instructor_and_unverified_users_cannot_receive_instructor_invitations(): void
+    {
+        Storage::fake('local');
+        [$owner, $session, $question] = $this->completedAnswer();
+        $reviewer = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $admin = User::factory()->create(['is_admin' => true, 'status' => 'active']);
+        $this->actingAs($owner)->postJson(route('interview.human-review.video.upload', [$session, $question]), [
+            'video' => $this->sampleVideo(), 'duration_seconds' => 12,
+        ])->assertOk();
+
+        $this->actingAs($owner)->post(route('interview.human-review.invite.store', $session), [
+            'reviewer_email' => $reviewer->email, 'reviewer_role' => 'instructor',
+        ])->assertSessionHasErrors('reviewer_email');
+        $this->assertDatabaseCount('interview_review_invites', 0);
+        $this->actingAs($owner)->post(route('admin.review-instructors.verify', $reviewer), [
+            'affiliation' => 'Campus Career Center',
+            'verification_basis' => 'I checked the university staff directory.',
+            'verification_confirmed' => '1',
+        ])->assertRedirect(route('dashboard'));
+        $this->assertFalse($reviewer->fresh()->isVerifiedInstructor());
+
+        $this->actingAs($admin)->post(route('admin.review-instructors.verify', $reviewer), [
+            'affiliation' => 'Campus Career Center',
+            'verification_basis' => 'I checked the university staff directory.',
+        ])->assertSessionHasErrors('verification_confirmed');
+        $this->assertFalse($reviewer->fresh()->isVerifiedInstructor());
+        $this->actingAs($admin)->get(route('admin.review-instructors.index'))->assertOk()->assertSee($reviewer->email);
+        $this->actingAs($admin)->post(route('admin.review-instructors.verify', $reviewer), [
+            'affiliation' => 'Campus Career Center',
+            'verification_basis' => 'I checked the university staff directory.',
+            'verification_confirmed' => '1',
+        ])->assertRedirect(route('admin.review-instructors.index'));
+        $this->assertTrue($reviewer->fresh()->isVerifiedInstructor());
+        $this->assertSame($admin->id, $reviewer->fresh()->instructor_verified_by_user_id);
+
+        $this->actingAs($owner)->post(route('interview.human-review.invite.store', $session), [
+            'reviewer_email' => $reviewer->email, 'reviewer_role' => 'instructor',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('interview_review_invites', [
+            'reviewer_user_id' => $reviewer->id, 'reviewer_role' => 'instructor', 'revoked_at' => null,
+        ]);
+    }
+
+    public function test_revoking_instructor_verification_removes_video_and_feedback_access_but_preserves_peer_access(): void
+    {
+        Storage::fake('local');
+        [$owner, $session, $question] = $this->completedAnswer();
+        $reviewer = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $peer = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $admin = User::factory()->create(['is_admin' => true, 'status' => 'active']);
+        $this->actingAs($owner)->postJson(route('interview.human-review.video.upload', [$session, $question]), [
+            'video' => $this->sampleVideo(), 'duration_seconds' => 12,
+        ])->assertOk();
+        $video = InterviewReviewVideo::firstOrFail();
+        $this->actingAs($admin)->post(route('admin.review-instructors.verify', $reviewer), [
+            'affiliation' => 'Campus Career Center',
+            'verification_basis' => 'Confirmed through the official staff directory.',
+            'verification_confirmed' => '1',
+        ])->assertRedirect();
+        $reviewer->refresh();
+        $this->actingAs($owner)->post(route('interview.human-review.invite.store', $session), [
+            'reviewer_email' => $reviewer->email, 'reviewer_role' => 'instructor',
+        ])->assertRedirect();
+        $this->actingAs($owner)->post(route('interview.human-review.invite.store', $session), [
+            'reviewer_email' => $peer->email, 'reviewer_role' => 'peer',
+        ])->assertRedirect();
+        $instructorInvite = InterviewReviewInvite::where('reviewer_user_id', $reviewer->id)->firstOrFail();
+        $peerInvite = InterviewReviewInvite::where('reviewer_user_id', $peer->id)->firstOrFail();
+        $this->actingAs($reviewer)->get(route('interview.human-review.video', $video))->assertOk();
+
+        $this->actingAs($admin)->post(route('admin.review-instructors.revoke', $reviewer))->assertRedirect();
+        $this->assertNotNull($instructorInvite->fresh()->revoked_at);
+        $this->assertNull($peerInvite->fresh()->revoked_at);
+        $this->actingAs($reviewer)->get(route('interview.human-review.video', $video))->assertForbidden();
+        $this->actingAs($reviewer)->get(route('interview.human-review.invite', $instructorInvite))->assertForbidden();
+        $this->actingAs($reviewer)->post(route('interview.human-review.feedback', [$instructorInvite, $video]), [
+            'clarity_score' => 80, 'relevance_score' => 80, 'professionalism_score' => 80,
+        ])->assertForbidden();
+        $this->actingAs($peer)->get(route('interview.human-review.video', $video))->assertOk();
+        $this->actingAs($peer)->get(route('interview.human-review.invite', $peerInvite))->assertOk();
     }
 
     public function test_deleting_a_session_or_account_queues_review_video_file_cleanup(): void
@@ -147,6 +241,21 @@ class InterviewHumanReviewTest extends TestCase
         }
         $this->assertSame('private/existing-review-video.mp4', $video->fresh()->path);
         $this->assertSame(1, InterviewReviewVideo::count());
+    }
+
+    public function test_instructor_verification_migration_can_resume_after_partial_column_creation(): void
+    {
+        $reviewer = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $reviewer->instructor_affiliation = 'Campus Career Center';
+        $reviewer->save();
+
+        Schema::table('users', fn (Blueprint $table) => $table->dropColumn('instructor_verification_revoked_by_user_id'));
+        $migration = require dirname(__DIR__, 2).'/database/migrations/2026_12_03_000002_add_instructor_verification_to_users.php';
+        $migration->up();
+        $migration->up();
+
+        $this->assertTrue(Schema::hasColumn('users', 'instructor_verification_revoked_by_user_id'));
+        $this->assertSame('Campus Career Center', $reviewer->fresh()->instructor_affiliation);
     }
 
     private function completedAnswer(): array

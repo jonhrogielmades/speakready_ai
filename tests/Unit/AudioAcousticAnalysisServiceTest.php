@@ -37,6 +37,23 @@ class AudioAcousticAnalysisServiceTest extends TestCase
         $this->assertSame('no_usable_audio_energy', $analysis['reason']);
     }
 
+    public function test_local_pitch_and_volume_profile_captures_higher_voice_and_modulation(): void
+    {
+        $analysis = (new AudioAcousticAnalysisService)->analyzePcm(
+            $this->tone(180, 1.0, 8000, 6000).$this->tone(400, 1.0, 8000, 18000),
+            8000,
+            2
+        );
+
+        $this->assertSame('measured', $analysis['pitch_status']);
+        $this->assertGreaterThan(150, $analysis['pitch_variation_hz']);
+        $this->assertGreaterThan(7, $analysis['volume_variation_db']);
+
+        $higherVoice = (new AudioAcousticAnalysisService)->analyzePcm($this->tone(400, 1.0));
+        $this->assertGreaterThan(380, $higherVoice['pitch_median_hz']);
+        $this->assertLessThan(420, $higherVoice['pitch_median_hz']);
+    }
+
     public function test_pcm_wave_upload_uses_the_local_fallback_decoder(): void
     {
         $pcm = $this->tone(180, 1.0).$this->silence(0.6).$this->tone(180, 1.0);
@@ -113,12 +130,46 @@ class AudioAcousticAnalysisServiceTest extends TestCase
         $this->assertSame(0, $unmeasured['pause_count']);
     }
 
-    private function tone(int $hertz, float $seconds, int $sampleRate = 8000): string
+    public function test_elapsed_wpm_uses_verified_fractional_audio_duration(): void
+    {
+        $analysis = (new AudioAcousticAnalysisService)->analyzePcm($this->tone(180, 2.5), 8000, 3);
+        $transcript = 'one two three four five six seven eight';
+        $observation = (new EvidenceBasedCoachingService)->normalizeObservationData(
+            [],
+            $transcript,
+            ['response_mode' => 'voice', 'voice_duration' => 3, 'acoustic_analysis' => $analysis],
+            false
+        );
+
+        $this->assertSame(2.5, $observation['delivery']['pace_duration_seconds']);
+        $this->assertSame(192, $observation['delivery']['wpm']);
+
+        $method = new ReflectionMethod(InterviewController::class, 'deliveryMetricsFrom');
+        $persisted = $method->invoke(new InterviewController, [
+            'response_mode' => 'voice',
+            '_voice_duration_verified' => true,
+            'voice_duration' => 3,
+            '_acoustic_analysis' => $analysis,
+        ], $transcript);
+        $this->assertSame(192, $persisted['wpm']);
+    }
+
+    public function test_fractional_duration_is_rejected_for_partial_or_inconsistent_audio(): void
+    {
+        $this->assertSame(3.0, AudioAcousticAnalysisService::elapsedPaceDurationSeconds([
+            'status' => 'partial', 'analyzed_seconds' => 2.5,
+        ], 3));
+        $this->assertSame(3.0, AudioAcousticAnalysisService::elapsedPaceDurationSeconds([
+            'status' => 'measured', 'analyzed_seconds' => 2.2,
+        ], 3));
+    }
+
+    private function tone(int $hertz, float $seconds, int $sampleRate = 8000, int $amplitude = 12000): string
     {
         $pcm = '';
         $sampleCount = (int) round($seconds * $sampleRate);
         for ($index = 0; $index < $sampleCount; $index++) {
-            $signed = (int) round(12000 * sin(2 * M_PI * $hertz * $index / $sampleRate));
+            $signed = (int) round($amplitude * sin(2 * M_PI * $hertz * $index / $sampleRate));
             $pcm .= pack('v', $signed < 0 ? $signed + 65536 : $signed);
         }
 

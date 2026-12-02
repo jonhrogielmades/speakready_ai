@@ -323,6 +323,10 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::post('/{user}/approve-reactivation', [AdminUserController::class, 'approveReactivation'])->name('approve-reactivation');
     });
 
+    Route::get('/admin/review-instructors', [\App\Http\Controllers\AdminInstructorVerificationController::class, 'index'])->name('admin.review-instructors.index');
+    Route::post('/admin/review-instructors/{user}/verify', [\App\Http\Controllers\AdminInstructorVerificationController::class, 'verify'])->name('admin.review-instructors.verify');
+    Route::post('/admin/review-instructors/{user}/revoke', [\App\Http\Controllers\AdminInstructorVerificationController::class, 'revoke'])->name('admin.review-instructors.revoke');
+
     Route::get('/admin/categories', function () {
         $categories = \App\Models\Category::withCount('questions')
             ->orderBy('sort_order')

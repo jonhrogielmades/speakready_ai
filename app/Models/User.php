@@ -61,6 +61,9 @@ class User extends Authenticatable implements MustVerifyEmailContract
         'remember_token',
         'password_recovery_code_hash',
         'pending_recovery_email',
+        'instructor_verification_basis',
+        'instructor_verified_by_user_id',
+        'instructor_verification_revoked_by_user_id',
     ];
 
     /**
@@ -75,7 +78,18 @@ class User extends Authenticatable implements MustVerifyEmailContract
         'password_recovery_code_generated_at' => 'datetime',
         'password_recovery_code_expires_at' => 'datetime',
         'pending_recovery_email_requested_at' => 'datetime',
+        'instructor_verified_at' => 'datetime',
+        'instructor_verification_revoked_at' => 'datetime',
     ];
+
+    public function isVerifiedInstructor(): bool
+    {
+        return ! (bool) $this->is_admin
+            && $this->status === 'active'
+            && ! $this->trashed()
+            && $this->instructor_verified_at !== null
+            && $this->instructor_verification_revoked_at === null;
+    }
 
     protected static function booted(): void
     {

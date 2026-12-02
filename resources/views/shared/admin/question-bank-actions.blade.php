@@ -230,7 +230,7 @@
                         @endforeach
                     </select>
 
-                    <label class="olbl" for="aiDataset">Reliable Question Source</label>
+                    <label class="olbl" for="aiDataset">Question Source Pack</label>
                     <select class="oinp mb-3" id="aiDataset" required>
                         <option value="auto">Auto-select from interview category</option>
                         @foreach($questionDatasets ?? [] as $key => $dataset)
@@ -267,7 +267,7 @@
             <div class="modal-header" style="border-bottom:1px solid var(--bd)">
                 <div>
                     <h5 class="modal-title" id="datasetsModalLabel" style="color:var(--tx)"><i class="fa-solid fa-globe me-2"></i> Interview Question Sources</h5>
-                    <div class="text-muted mt-1" style="font-size:.8rem">Review reliable public sources and import their prepared question packs.</div>
+                    <div class="text-muted mt-1" style="font-size:.8rem">Review each pack's sources and provenance before importing questions.</div>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close" style="filter:invert(1)"></button>
             </div>
@@ -285,6 +285,12 @@
                                     <span class="badge bg-info text-dark">{{ count($dataset['questions'] ?? []) }} questions</span>
                                 </div>
                                 <p style="color:var(--tx3);font-size:.8rem;flex-grow:1;margin-bottom:12px;">{{ $dataset['description'] }}</p>
+
+                                @if(!empty($dataset['storage_question_bank']))
+                                    <div class="alert alert-warning py-2" style="font-size:.75rem">Includes imported private archive records. Their individual wording and answers need review.</div>
+                                @elseif(($dataset['source_type'] ?? '') === 'curated_public_competency_practice')
+                                    <div class="alert alert-info py-2" style="font-size:.75rem">Original practice prompts linked to public job competencies. Illustrative answers are not official.</div>
+                                @endif
 
                                 <div class="mb-3" style="font-size:.75rem;">
                                     @foreach(array_slice($dataset['sources'] ?? [], 0, 3) as $source)
@@ -509,6 +515,9 @@ async function generateAiQuestion(event) {
         document.getElementById('addDiff').value = data.difficulty || document.getElementById('aiDiff').value;
         document.getElementById('addQText').value = data.question_text;
         document.getElementById('addExpectedGuide').value = data.expected_guide || '';
+        document.getElementById('addIndustry').value = data.industry || 'General';
+        document.getElementById('addSeniority').value = data.seniority || 'all';
+        document.getElementById('addExemplarAnswer').value = data.exemplar_answer || '';
         document.getElementById('addMappedSkills').value = Array.isArray(data.mapped_skills) ? data.mapped_skills.join(', ') : (data.mapped_skills || '');
         document.getElementById('addSourceName').value = data.source_name || '';
         document.getElementById('addSourceUrl').value = data.source_url || '';

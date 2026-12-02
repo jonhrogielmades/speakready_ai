@@ -4079,9 +4079,10 @@ return response()->json([
  $wordCount = TranscriptService::wordCount($deliveryTranscript);
  $hasVoiceTranscript = $isVoiceMode && $wordCount > 0;
  $hasMeasuredDuration = $hasVoiceTranscript && $voiceDuration > 0;
- $wpm = $hasMeasuredDuration? $this->clampInt(round(($wordCount / $voiceDuration) * 60), 0, 400): 0;
- $fillerWords = $hasVoiceTranscript? $this->clampInt(TranscriptService::countFillerWords($deliveryTranscript), 0, 500): 0;
  $acoustic = is_array($input['_acoustic_analysis']?? null)? $input['_acoustic_analysis']: [];
+ $paceDuration = AudioAcousticAnalysisService::elapsedPaceDurationSeconds($acoustic, $voiceDuration);
+ $wpm = $hasMeasuredDuration? $this->clampInt(round(($wordCount / $paceDuration) * 60), 0, 400): 0;
+ $fillerWords = $hasVoiceTranscript? $this->clampInt(TranscriptService::countFillerWords($deliveryTranscript), 0, 500): 0;
  $pauseCount = $isVoiceMode && ($acoustic['status']?? null) === 'measured'
  ? $this->clampInt($acoustic['pause_count']?? 0, 0, 500): 0;
 

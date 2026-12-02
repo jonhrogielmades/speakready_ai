@@ -291,7 +291,7 @@ class ReliabilityHardeningTest extends TestCase
    ], 200),
   ]);
 
-  $this->actingAs($admin)
+  $response = $this->actingAs($admin)
    ->postJson(route('admin.questions.ai-generate'), [
     'category_id' => $category->id,
     'position' => 'Developer',
@@ -301,7 +301,12 @@ class ReliabilityHardeningTest extends TestCase
    ->assertOk()
    ->assertJsonPath('source', 'ai')
    ->assertJsonPath('ai_provider', 'gemini')
+   ->assertJsonPath('source_type', 'ai_generated')
    ->assertJsonPath('question_text', 'How would you prioritize a high-impact task in the Developer role?');
+
+  $this->assertNull($response->json('source_url'));
+  $this->assertNull($response->json('expected_guide'));
+  $this->assertNull($response->json('exemplar_answer'));
 
   Http::assertSent(fn ($request): bool => str_contains($request->url(), 'api.openai.com'));
   Http::assertSent(fn ($request): bool => str_contains($request->url(), 'generativelanguage.googleapis.com'));
@@ -460,7 +465,7 @@ class ReliabilityHardeningTest extends TestCase
  $this->assertNotContains('localmodel', $providers);
  }
 
- public function test_ai_question_generation_prompt_includes_storage_backed_reliable_question_bank(): void
+ public function test_ai_question_generation_prompt_labels_imported_question_archive_and_diversifies_examples(): void
  {
  $capturedPrompt = '';
  Http::fake([
@@ -497,9 +502,11 @@ class ReliabilityHardeningTest extends TestCase
  );
 
  $this->assertSame(['For your target position of Developer, describe a technical issue you debugged.'], $questions);
- $this->assertStringContainsString("Reliable question-bank version: {$questionBankVersion}", $capturedPrompt);
+ $this->assertStringContainsString("Imported private question-bank version: {$questionBankVersion}", $capturedPrompt);
  $this->assertStringContainsString('Job Interview Questions', $capturedPrompt);
- $this->assertStringContainsString('Tell me about yourself and why this role in your Southern Leyte or Philippine context fits your next step.', $capturedPrompt);
+ $this->assertStringContainsString('Tell me about a time you clarified a customer service request before acting.', $capturedPrompt);
+ $this->assertStringContainsString('Tell me about a time you found a software defect', $capturedPrompt);
+ $this->assertStringContainsString('Tell me about a nursing handoff', $capturedPrompt);
  }
 
  public function test_user_start_saves_provider_generated_opening_intro_without_question_count(): void

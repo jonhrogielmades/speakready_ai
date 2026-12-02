@@ -9,11 +9,11 @@
     <section class="card mb-4" style="background:var(--sf);color:var(--tx);border-color:var(--bd);">
         <div class="card-body">
             <h2 class="h5 fw-bold">Invite a reviewer</h2>
-            <p class="small" style="color:var(--tx2);">The reviewer needs an existing active account. The peer or instructor label is selected by you and is not a credential check.</p>
+            <p class="small" style="color:var(--tx2);">The reviewer needs an existing active account. You can invite any other user as a peer. Instructor invitations require an administrator to verify the person's credentials first.</p>
             <form method="POST" action="{{ route('interview.human-review.invite.store', $session) }}" class="row g-2 align-items-end">
                 @csrf
                 <div class="col-md-6"><label for="reviewerEmail" class="form-label">Reviewer account email</label><input id="reviewerEmail" name="reviewer_email" type="email" class="form-control" required maxlength="255" value="{{ old('reviewer_email') }}"></div>
-                <div class="col-md-3"><label for="reviewerRole" class="form-label">Reviewer role</label><select id="reviewerRole" name="reviewer_role" class="form-select"><option value="peer">Peer</option><option value="instructor">Instructor</option></select></div>
+                <div class="col-md-3"><label for="reviewerRole" class="form-label">Reviewer role</label><select id="reviewerRole" name="reviewer_role" class="form-select"><option value="peer" @selected(old('reviewer_role') === 'peer')>Peer</option><option value="instructor" @selected(old('reviewer_role') === 'instructor')>Verified instructor</option></select></div>
                 <div class="col-md-3"><button type="submit" class="btn btn-primary w-100" @disabled($videos->isEmpty() || !in_array($session->status, ['completed', 'ended'], true))>Invite</button></div>
             </form>
             @if($videos->isEmpty())<p class="small mt-2 mb-0" style="color:var(--tx3);">Save at least one review video first.</p>@endif
@@ -27,7 +27,7 @@
         <div class="d-flex flex-column gap-2">
             @foreach($invites as $invite)
             <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
-                <span>{{ $invite->reviewer?->name ?? 'Former user' }} · {{ ucfirst($invite->reviewer_role) }} · {{ $invite->revoked_at ? 'Access revoked' : 'Access active' }}</span>
+                <span>{{ $invite->reviewer?->name ?? 'Former user' }} · {{ $invite->reviewer_role === 'instructor' ? 'Verified instructor' : 'Peer' }} · {{ $invite->revoked_at ? 'Access revoked' : ($invite->reviewer_role === 'instructor' && ! $invite->reviewer?->isVerifiedInstructor() ? 'Verification unavailable' : 'Access active') }}</span>
                 @if(!$invite->revoked_at)<form method="POST" action="{{ route('interview.human-review.invite.revoke', $invite) }}">@csrf<button type="submit" class="btn btn-outline-danger btn-sm">Revoke access</button></form>@endif
             </div>
             @endforeach

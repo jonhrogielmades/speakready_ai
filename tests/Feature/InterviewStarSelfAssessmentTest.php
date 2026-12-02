@@ -43,6 +43,10 @@ class InterviewStarSelfAssessmentTest extends TestCase
             'star_self_assessment' => ['situation' => '1', 'action' => '1'],
         ])->assertRedirect();
         $this->assertSame(['situation' => true, 'task' => false, 'action' => true, 'result' => false], $answer->fresh()->star_self_assessment);
+        $this->actingAs($owner)
+            ->view('shared.partials.interview-star-self-assessment', ['answer' => $answer->fresh()])
+            ->assertSee('Situation: During')
+            ->assertSee('Action: I reviewed');
 
         $this->actingAs($other)->post(route('interview.answer.starSelfAssessment', $answer), [
             'star_self_assessment' => ['result' => '1'],
