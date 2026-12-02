@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class InterviewReviewFeedback extends Model
 {
@@ -14,12 +16,14 @@ class InterviewReviewFeedback extends Model
 
     protected $casts = ['submitted_at' => 'datetime'];
 
-    public function timecodes()
+    /** @return HasMany<InterviewReviewTimecode, $this> */
+    public function timecodes(): HasMany
     {
         return $this->hasMany(InterviewReviewTimecode::class, 'review_feedback_id')->orderBy('at_seconds');
     }
 
-    public function reviewer()
+    /** @return BelongsTo<User, $this> */
+    public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewer_user_id');
     }

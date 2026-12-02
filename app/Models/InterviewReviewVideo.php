@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class InterviewReviewVideo extends Model
 {
@@ -13,17 +15,20 @@ class InterviewReviewVideo extends Model
 
     protected $casts = ['recorded_at' => 'datetime'];
 
-    public function answer()
+    /** @return BelongsTo<InterviewAnswer, $this> */
+    public function answer(): BelongsTo
     {
         return $this->belongsTo(InterviewAnswer::class, 'interview_answer_id');
     }
 
-    public function session()
+    /** @return BelongsTo<InterviewSession, $this> */
+    public function session(): BelongsTo
     {
         return $this->belongsTo(InterviewSession::class, 'interview_session_id');
     }
 
-    public function feedback()
+    /** @return HasMany<InterviewReviewFeedback, $this> */
+    public function feedback(): HasMany
     {
         return $this->hasMany(InterviewReviewFeedback::class, 'review_video_id');
     }

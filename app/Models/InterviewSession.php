@@ -6,9 +6,11 @@ use App\Support\InterviewerAvatar;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Schema;
 
+/** @property string|null $question_seniority */
 class InterviewSession extends Model
 {
     private static ?array $columnCache = null;
@@ -154,7 +156,8 @@ class InterviewSession extends Model
         return $this->belongsTo(GameLevel::class);
     }
 
-    public function answers()
+    /** @return HasMany<InterviewAnswer, $this> */
+    public function answers(): HasMany
     {
         return $this->hasMany(InterviewAnswer::class);
     }

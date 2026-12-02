@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Schema;
 
 class InterviewAnswer extends Model
@@ -101,12 +102,14 @@ class InterviewAnswer extends Model
         return parent::setAttribute($key, $value);
     }
 
-    public function question()
+    /** @return BelongsTo<Question, $this> */
+    public function question(): BelongsTo
     {
         return $this->belongsTo(Question::class);
     }
 
-    public function interviewSession()
+    /** @return BelongsTo<InterviewSession, $this> */
+    public function interviewSession(): BelongsTo
     {
         return $this->belongsTo(InterviewSession::class);
     }

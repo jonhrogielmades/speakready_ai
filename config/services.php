@@ -100,6 +100,10 @@ return [
  'ffprobe_command' => env('FFPROBE_COMMAND', 'ffprobe'),
  ],
 
+ 'review_video' => [
+ 'ffprobe_binary' => env('REVIEW_VIDEO_FFPROBE_BINARY', 'ffprobe'),
+ ],
+
  'openai' => [
  'api_key' => env('OPENAI_API_KEY'),
  'api_endpoint' => env('OPENAI_API_URL', 'https://api.openai.com/v1'),

@@ -1036,7 +1036,7 @@ class GameController extends Controller
  'question_index' => $index,
  'question' => $questionText,
  'answer' => $isSkipped? '(Skipped or no answer)': $scoringAnswer,
- 'star_self_assessment' => (array) ($answer?->star_self_assessment?? []),
+ 'star_self_assessment' => (array) ($answer->star_self_assessment?? []),
  'is_skipped' => $isSkipped,
  'response_mode' => $answer?->response_mode?? 'hybrid',
  'uses_asr_transcript' => $usesAsrTranscript,

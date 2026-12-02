@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
+/** @property array<string, bool>|null $star_self_assessment */
 class GameAnswer extends Model
 {
  use HasFactory;

@@ -8,7 +8,7 @@ final class ReviewVideoMetadataService
 {
     public function durationSeconds(string $absolutePath): ?int
     {
-        $binary = trim((string) env('REVIEW_VIDEO_FFPROBE_BINARY', 'ffprobe'));
+        $binary = trim((string) config('services.review_video.ffprobe_binary', 'ffprobe'));
         if ($binary === '' || ! is_file($absolutePath)) {
             return null;
         }
