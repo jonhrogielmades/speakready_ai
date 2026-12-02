@@ -15,6 +15,7 @@ use App\Services\AccountDeletionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -117,6 +118,35 @@ class InterviewHumanReviewTest extends TestCase
         Queue::assertPushed(DeleteVoiceRecordings::class, fn (DeleteVoiceRecordings $job) =>
             collect($job->recordings)->contains(fn ($file) => $file['path'] === $path2)
         );
+    }
+
+    public function test_partially_applied_review_migration_preserves_existing_video_on_retry(): void
+    {
+        [, $session] = $this->completedAnswer();
+        $answer = InterviewAnswer::where('interview_session_id', $session->id)->firstOrFail();
+        $video = InterviewReviewVideo::create([
+            'interview_session_id' => $session->id,
+            'interview_answer_id' => $answer->id,
+            'disk' => 'local',
+            'path' => 'private/existing-review-video.mp4',
+            'mime_type' => 'video/mp4',
+            'byte_size' => 123,
+        ]);
+
+        // A database can retain earlier CREATE TABLE results when the migration fails later.
+        Schema::dropIfExists('interview_review_timecodes');
+        Schema::dropIfExists('interview_review_feedback');
+        Schema::dropIfExists('interview_review_invites');
+
+        $migration = require dirname(__DIR__, 2).'/database/migrations/2026_12_02_000000_create_interview_human_reviews.php';
+        $migration->up();
+        $migration->up();
+
+        foreach (['interview_review_videos', 'interview_review_invites', 'interview_review_feedback', 'interview_review_timecodes'] as $table) {
+            $this->assertTrue(Schema::hasTable($table), $table.' should exist after retry');
+        }
+        $this->assertSame('private/existing-review-video.mp4', $video->fresh()->path);
+        $this->assertSame(1, InterviewReviewVideo::count());
     }
 
     private function completedAnswer(): array
