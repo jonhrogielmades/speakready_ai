@@ -13,6 +13,14 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 
+/**
+ * @property string|null $instructor_affiliation
+ * @property string|null $instructor_verification_basis
+ * @property \Illuminate\Support\Carbon|null $instructor_verified_at
+ * @property int|null $instructor_verified_by_user_id
+ * @property \Illuminate\Support\Carbon|null $instructor_verification_revoked_at
+ * @property int|null $instructor_verification_revoked_by_user_id
+ */
 class User extends Authenticatable implements MustVerifyEmailContract
 {
     use HasApiTokens, HasFactory, MustVerifyEmailTrait, Notifiable, SoftDeletes;
