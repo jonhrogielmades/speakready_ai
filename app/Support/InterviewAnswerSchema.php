@@ -175,6 +175,9 @@ class InterviewAnswerSchema
                 if (self::isMissing($missing, 'star_analysis')) {
                     $table->json('star_analysis')->nullable();
                 }
+                if (self::isMissing($missing, 'star_self_assessment')) {
+                    $table->json('star_self_assessment')->nullable();
+                }
                 if (self::isMissing($missing, 'recommendation_text')) {
                     $table->text('recommendation_text')->nullable();
                 }
@@ -260,6 +263,7 @@ class InterviewAnswerSchema
             $table->string('audit_status')->default('under_review');
             $table->string('flagged_reason')->nullable();
             $table->json('star_analysis')->nullable();
+            $table->json('star_self_assessment')->nullable();
             $table->text('recommendation_text')->nullable();
             $table->json('evidence_map')->nullable();
             $table->string('rubric_level')->nullable();
@@ -340,6 +344,7 @@ class InterviewAnswerSchema
             'audit_status',
             'flagged_reason',
             'star_analysis',
+            'star_self_assessment',
             'recommendation_text',
             'evidence_map',
             'rubric_level',

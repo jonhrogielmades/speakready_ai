@@ -1078,7 +1078,10 @@ class UserController extends Controller
  ->findOrFail($id);
 
  $sessionDate = $sessionRecord->created_at? $sessionRecord->created_at->format('M d, Y'): 'selected date';
- $recordings = $recordingCleanup->interviewRecordings([(int) $sessionRecord->id]);
+ $recordings = array_merge(
+ $recordingCleanup->interviewRecordings([(int) $sessionRecord->id]),
+ $recordingCleanup->reviewVideos([(int) $sessionRecord->id])
+ );
 
  DB::transaction(function () use ($sessionRecord, $user) {
  if ((int) session('active_interview_id') === (int) $sessionRecord->id) {
@@ -1125,7 +1128,10 @@ class UserController extends Controller
  ->pluck('id')
  ->map(fn ($id): int => (int) $id)
  ->all();
- $recordings = $recordingCleanup->interviewRecordings($sessionIds);
+ $recordings = array_merge(
+ $recordingCleanup->interviewRecordings($sessionIds),
+ $recordingCleanup->reviewVideos($sessionIds)
+ );
 
  DB::transaction(function () use ($user, $sessionIds) {
  Question::whereIn('interview_session_id', $sessionIds)->delete();

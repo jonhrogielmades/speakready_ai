@@ -14,6 +14,7 @@ class GameAnswer extends Model
  'question_index',
  'question_text',
  'answer_text',
+ 'star_self_assessment',
  'delivery_transcript',
  'is_skipped',
  'response_mode',
@@ -45,6 +46,7 @@ class GameAnswer extends Model
 
  protected $casts = [
  'is_skipped' => 'boolean',
+ 'star_self_assessment' => 'array',
  'goal_breakdown' => 'array',
  'question_index' => 'integer',
  'elapsed_seconds' => 'integer',

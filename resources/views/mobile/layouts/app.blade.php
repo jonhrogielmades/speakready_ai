@@ -4879,6 +4879,7 @@
                <a href="{{ route('user.progress') }}" class="mob-profile-link profile-nav-cyan {{ request()->routeIs('user.progress') ? 'active' : '' }}"><i class="fa-solid fa-chart-simple"></i><span>Progress</span></a>
                <a href="{{ route('user.practice.calendar') }}" class="mob-profile-link profile-nav-amber {{ request()->routeIs('user.practice.calendar') ? 'active' : '' }}"><i class="fa-regular fa-calendar-days"></i><span>Calendar</span></a>
                <a href="{{ route('user.reports') }}" class="mob-profile-link mob-profile-link-wide profile-nav-blue {{ request()->routeIs('user.reports') ? 'active' : '' }}" title="Reports and Sessions"><i class="fa-solid fa-folder-open"></i><span>Reports and Sessions</span></a>
+                <a href="{{ route('interview.human-review.inbox') }}" class="mob-profile-link mob-profile-link-wide profile-nav-cyan {{ request()->routeIs('interview.human-review.inbox', 'interview.human-review.invite') ? 'active' : '' }}" title="Review invitations"><i class="fa-solid fa-users"></i><span>Review invitations</span></a>
                </div>
             </div>
 

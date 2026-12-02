@@ -49,6 +49,8 @@ RUN { \
         echo "max_execution_time=240"; \
         echo "max_input_time=240"; \
         echo "memory_limit=512M"; \
+        echo "upload_max_filesize=55M"; \
+        echo "post_max_size=60M"; \
     } > /usr/local/etc/php/conf.d/99-app-timeouts.ini \
     && { \
         echo "opcache.enable=1"; \

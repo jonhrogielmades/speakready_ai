@@ -706,6 +706,8 @@
  </div>
  @endif
 
+ @include('shared.user.star-self-assessment-result')
+
  @if(!empty($gameResult['success_criteria']))
  <div>
  <div style="font-weight:900;color:var(--tx);margin-bottom:10px;">Level Goals</div>

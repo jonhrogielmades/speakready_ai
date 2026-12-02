@@ -188,6 +188,7 @@
                <div class="db-nav-section">Growth</div>
                <a href="{{ route('user.progress') }}" class="db-nl db-nav-emerald {{ request()->routeIs('user.progress') ? 'active' : '' }}" title="Progress"><i class="fa-solid fa-chart-line"></i><span class="db-nav-label">Progress</span></a>
                <a href="{{ route('user.feedback') }}" class="db-nl db-nav-cyan {{ request()->routeIs('user.feedback', 'user.review', 'interview.review') ? 'active' : '' }}" title="Feedback"><i class="fa-solid fa-bookmark"></i><span class="db-nav-label">Feedback</span></a>
+               <a href="{{ route('interview.human-review.inbox') }}" class="db-nl db-nav-cyan {{ request()->routeIs('interview.human-review.inbox', 'interview.human-review.invite') ? 'active' : '' }}" title="Review invitations"><i class="fa-solid fa-users"></i><span class="db-nav-label">Review invitations</span></a>
                <a href="{{ route('user.reports') }}" class="db-nl db-nav-purple {{ request()->routeIs('user.reports') ? 'active' : '' }}" title="Reports and Sessions"><i class="fa-solid fa-file-lines"></i><span class="db-nav-label">Reports and Sessions</span></a>
             </div>
             <div class="db-bottom db-sidebar-profile-bottom d-none d-lg-block">

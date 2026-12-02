@@ -201,7 +201,17 @@ Route::middleware(['auth', 'user', 'auth.session'])->group(function () {
     Route::post('/interview/finish', [InterviewController::class, 'finish'])->middleware('throttle:ai-expensive')->name('interview.finish');
     Route::post('/interview/abort', [InterviewController::class, 'abortSession'])->name('interview.abort');
     Route::get('/interview/{id}/review', [InterviewController::class, 'review'])->name('interview.review');
+    Route::post('/interview/answers/{answer}/star-self-assessment', [\App\Http\Controllers\InterviewStarSelfAssessmentController::class, 'update'])->name('interview.answer.starSelfAssessment');
     Route::get('/interview/answers/{answer}/voice-recording', [InterviewController::class, 'voiceRecording'])->name('interview.answer.voiceRecording');
+    Route::get('/interview/review-invitations', [\App\Http\Controllers\InterviewHumanReviewController::class, 'inbox'])->name('interview.human-review.inbox');
+    Route::get('/interview/review-invitations/{invite}', [\App\Http\Controllers\InterviewHumanReviewController::class, 'reviewInvite'])->name('interview.human-review.invite');
+    Route::post('/interview/review-invitations/{invite}/videos/{video}/feedback', [\App\Http\Controllers\InterviewHumanReviewController::class, 'storeFeedback'])->name('interview.human-review.feedback');
+    Route::get('/interview/review-videos/{video}', [\App\Http\Controllers\InterviewHumanReviewController::class, 'streamVideo'])->name('interview.human-review.video');
+    Route::delete('/interview/review-videos/{video}', [\App\Http\Controllers\InterviewHumanReviewController::class, 'deleteVideo'])->name('interview.human-review.video.delete');
+    Route::get('/interview/sessions/{session}/human-review', [\App\Http\Controllers\InterviewHumanReviewController::class, 'ownerDashboard'])->name('interview.human-review.owner');
+    Route::post('/interview/sessions/{session}/questions/{question}/review-video', [\App\Http\Controllers\InterviewHumanReviewController::class, 'uploadVideo'])->whereNumber('question')->middleware('throttle:12,1')->name('interview.human-review.video.upload');
+    Route::post('/interview/sessions/{session}/human-review/invite', [\App\Http\Controllers\InterviewHumanReviewController::class, 'invite'])->middleware('throttle:12,1')->name('interview.human-review.invite.store');
+    Route::post('/interview/review-invitations/{invite}/revoke', [\App\Http\Controllers\InterviewHumanReviewController::class, 'revoke'])->name('interview.human-review.invite.revoke');
     Route::post('/interview/answers/{answer}/retry', [InterviewController::class, 'retryAnswer'])->middleware('throttle:ai-expensive')->name('interview.answer.retry');
 
     // User Side Features

@@ -8,6 +8,30 @@ use Tests\TestCase;
 
 class LearningGameScoringServiceTest extends TestCase
 {
+    public function test_student_star_checkboxes_do_not_raise_the_deterministic_score(): void
+    {
+        $level = new GameLevel([
+            'title' => 'STAR Evidence Sprint',
+            'skill_focus' => 'STAR Method',
+            'learning_objective' => 'Use STAR for past experience.',
+            'success_criteria' => "1. Give context.\n2. Explain action.\n3. State result.",
+            'required_score' => 80,
+        ]);
+        $answer = [
+            'question' => 'Tell me about a time you improved a process.',
+            'answer' => 'During my internship, I was assigned the ticket queue. I reviewed the requests and documented common errors.',
+        ];
+        $scorer = new LearningGameScoringService;
+        $unchecked = $scorer->scoreAnswer($answer, $level);
+        $allChecked = $scorer->scoreAnswer($answer + [
+            'star_self_assessment' => ['situation' => true, 'task' => true, 'action' => true, 'result' => true],
+        ], $level);
+
+        $this->assertSame($unchecked['score'], $allChecked['score']);
+        $this->assertSame($unchecked['star_method_score'], $allChecked['star_method_score']);
+        $this->assertSame(['result'], $allChecked['star_self_assessment']['needs_evidence']);
+    }
+
     public function test_it_returns_ai_feedback_scorecard_with_confidence_and_reliability(): void
     {
         $level = new GameLevel([

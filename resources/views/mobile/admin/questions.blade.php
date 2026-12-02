@@ -33,6 +33,14 @@
             @endforeach
         </select>
         </div>
+        <select id="industryFilterSelect" class="oinp" aria-label="Filter questions by industry" onchange="filterQuestionBank()">
+            <option value="all">All industries</option>
+            @foreach($industryOptions as $industry)<option value="{{ $industry }}">{{ $industry }}</option>@endforeach
+        </select>
+        <select id="seniorityFilterSelect" class="oinp" aria-label="Filter questions by seniority" onchange="filterQuestionBank()">
+            <option value="all">All seniority levels</option>
+            <option value="entry">Entry</option><option value="mid">Mid</option><option value="senior">Senior</option>
+        </select>
         <div class="question-bulk-action-bar">
             <button type="button" class="btn btn-outline-danger py-2" id="btnBulkDelete" disabled onclick="submitBulkDelete()"><i class="fa-solid fa-trash me-1"></i> Delete Selected</button>
         </div>
@@ -62,7 +70,7 @@
             </thead>
             <tbody>
                 @foreach($questions as $q)
-                <tr class="question-row" data-category-id="{{ $q->category_id }}">
+                <tr class="question-row" data-category-id="{{ $q->category_id }}" data-industry="{{ $q->industry ?: 'General' }}" data-seniority="{{ $q->seniority ?: 'all' }}">
                     <td data-label="Select" class="question-select-cell" style="border-bottom:1px solid var(--bd);padding:12px 8px">
                         <input class="form-check-input question-checkbox" type="checkbox" value="{{ $q->id }}" onchange="toggleBulkDeleteBtn()">
                     </td>
@@ -158,6 +166,21 @@
                             <label class="olbl">Expected Answer Guide (Keeps interview context)</label>
                             <textarea class="oinp mb-3" name="expected_guide" rows="3" placeholder="e.g. job role fit evidence">{{ $q->expected_guide }}</textarea>
 
+                            <label class="olbl">Industry</label>
+                            <select class="oinp mb-3" name="industry">
+                                @foreach($industryOptions as $industry)<option value="{{ $industry }}" @selected(($q->industry ?: 'General') === $industry)>{{ $industry }}</option>@endforeach
+                            </select>
+
+                            <label class="olbl">Seniority</label>
+                            <select class="oinp mb-3" name="seniority">
+                                @foreach(['all' => 'All levels', 'entry' => 'Entry', 'mid' => 'Mid', 'senior' => 'Senior'] as $value => $label)
+                                    <option value="{{ $value }}" @selected(($q->seniority ?: 'all') === $value)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+
+                            <label class="olbl">Model exemplar answer</label>
+                            <textarea class="oinp mb-3" name="exemplar_answer" rows="4" maxlength="10000">{{ $q->exemplar_answer }}</textarea>
+
                             <label class="olbl">Mapped Skills (Comma separated)</label>
                             <input class="oinp mb-3" type="text" name="mapped_skills" value="{{ is_array($q->mapped_skills) ? implode(', ', $q->mapped_skills) : '' }}" placeholder="Communication, Professionalism">
 
@@ -194,12 +217,20 @@
                 <div class="d-flex justify-content-center gap-3 text-muted" style="font-size:.85rem">
                     <div><i class="fa-solid fa-layer-group me-1"></i> {{ $q->type }}</div>
                     <div><i class="fa-solid fa-gauge-high me-1"></i> {{ $q->difficulty }}</div>
+                    <div>{{ $q->industry ?: 'General' }} · {{ ucfirst($q->seniority ?: 'all') }}</div>
                 </div>
 
                 @if($q->expected_guide)
                 <div class="mt-4 p-3 text-start" style="background:var(--sf);border-radius:12px;border:1px solid var(--bd);">
                     <h6 style="color:var(--tx3);font-size:.8rem;text-transform:uppercase;">Expected Guide (Hidden from User)</h6>
                     <div style="color:var(--tx);font-size:.9rem;white-space:pre-wrap;">{{ $q->expected_guide }}</div>
+                </div>
+                @endif
+
+                @if($q->exemplar_answer)
+                <div class="mt-3 p-3 text-start" style="background:var(--sf);border-radius:12px;border:1px solid var(--bd);">
+                    <h6 style="color:var(--tx3);font-size:.8rem;text-transform:uppercase;">Model exemplar answer</h6>
+                    <div style="color:var(--tx);font-size:.9rem;white-space:pre-wrap;">{{ $q->exemplar_answer }}</div>
                 </div>
                 @endif
 

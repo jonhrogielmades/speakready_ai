@@ -165,10 +165,22 @@
  $deliveryMetricItems[] = ['label' => 'Answer time', 'value' => $formatTimestamp($durationSeconds)];
  }
  if (is_numeric($deliveryEvidence['wpm']?? null) && (float) $deliveryEvidence['wpm'] > 0) {
- $deliveryMetricItems[] = ['label' => 'Speaking pace', 'value' => (int) round($deliveryEvidence['wpm']).' WPM'];
+ $deliveryMetricItems[] = ['label' => 'Elapsed pace', 'value' => (int) round($deliveryEvidence['wpm']).' WPM'];
  }
- if ($durationSeconds!== null && $durationSeconds > 0 && array_key_exists('pause_count', $deliveryEvidence) && is_numeric($deliveryEvidence['pause_count'])) {
- $deliveryMetricItems[] = ['label' => 'Possible pauses', 'value' => (int) round($deliveryEvidence['pause_count'])];
+ if (is_numeric($deliveryEvidence['pause_adjusted_wpm']?? null) && (float) $deliveryEvidence['pause_adjusted_wpm'] > 0) {
+ $deliveryMetricItems[] = ['label' => 'Pace excluding detected pauses', 'value' => (int) round($deliveryEvidence['pause_adjusted_wpm']).' WPM'];
+ }
+ if (is_numeric($deliveryEvidence['pause_count']?? null)) {
+ $deliveryMetricItems[] = ['label' => 'Energy-detected pauses (0.3s+)', 'value' => (int) round($deliveryEvidence['pause_count'])];
+ }
+ if (is_numeric($deliveryEvidence['pitch_median_hz']?? null)) {
+ $deliveryMetricItems[] = ['label' => 'Estimated median pitch', 'value' => number_format((float) $deliveryEvidence['pitch_median_hz'], 1).' Hz'];
+ }
+ if (is_numeric($deliveryEvidence['pitch_variation_hz']?? null)) {
+ $deliveryMetricItems[] = ['label' => 'Pitch variation (10th–90th percentile)', 'value' => number_format((float) $deliveryEvidence['pitch_variation_hz'], 1).' Hz'];
+ }
+ if (is_numeric($deliveryEvidence['volume_variation_db']?? null)) {
+ $deliveryMetricItems[] = ['label' => 'Volume variation (10th–90th percentile)', 'value' => number_format((float) $deliveryEvidence['volume_variation_db'], 1).' dB'];
  }
  if ($wordCount!== null && $wordCount > 0) {
  $deliveryMetricItems[] = ['label' => 'Words', 'value' => $wordCount];

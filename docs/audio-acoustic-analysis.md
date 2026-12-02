@@ -1,0 +1,7 @@
+# Local audio measurements
+
+Interview voice answers are decoded and analyzed on the application server. The analysis measures a 20 ms RMS energy envelope, possible silent gaps of at least 300 ms, an autocorrelation pitch estimate from periodic frames, and the 10th to 90th percentile range of detected voice energy. Elapsed WPM uses verified transcript words divided by the recording duration. Pause-adjusted WPM excludes energy-detected long gaps inside the speaking span. These are acoustic estimates, not assessments of confidence or emotion.
+
+For WebM, MP4, and other compressed recordings, install `ffmpeg` and `ffprobe` on the application host or set `FFMPEG_COMMAND` and `FFPROBE_COMMAND` to their executable paths. The Docker image installs ffmpeg. On hosts without ffmpeg, uncompressed 16-bit PCM WAV (mono or stereo, 4–48 kHz) is supported by the built-in decoder; compressed recordings are marked `not_measured` for acoustic signals. A successfully decoded recording shorter than five minutes can also supply its duration when ffprobe is unavailable.
+
+Analysis is capped at the first five minutes. Longer recordings are marked `partial`, and pause-adjusted WPM is withheld rather than extrapolated to the full transcript. A noisy room, music, a second speaker, or microphone changes can affect energy, pitch, and volume measurements. The acoustic analysis stays local, but the separate speech transcription pipeline may send the recording to a configured cloud AI provider.

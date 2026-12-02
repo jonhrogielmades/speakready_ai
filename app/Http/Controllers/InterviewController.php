@@ -22,6 +22,7 @@ use App\Models\Setting;
 use App\Models\UserOnboardingProgress;
 use App\Services\AIService;
 use App\Services\AiProviderEvaluationService;
+use App\Services\AudioAcousticAnalysisService;
 use App\Services\AudioDurationService;
 use App\Services\ChallengePositionService;
 use App\Services\CareerRoleSuggestionService;
@@ -139,6 +140,7 @@ class InterviewController extends Controller
  'difficulty' => ['required', Rule::in(['easy', 'medium', 'hard'])],
  'target_position' => 'required|string|max:255',
  'job_category' => 'nullable|string|max:100',
+ 'question_seniority' => ['nullable', Rule::in(['all', 'entry', 'mid', 'senior'])],
  'custom_position' => 'nullable|string|max:255',
  'resume_text' => 'nullable|string|max:20000',
  'job_description' => 'nullable|string|max:20000',
@@ -295,6 +297,7 @@ class InterviewController extends Controller
  'difficulty' => $validated['difficulty'],
  'target_position' => $position,
  'job_category' => $jobCategory,
+ 'question_seniority' => $validated['question_seniority']?? 'all',
  'resume_text' => $validated['resume_text']?? null,
  'job_description' => $validated['job_description']?? null,
  'num_questions' => $validated['num_questions'],
@@ -2762,6 +2765,20 @@ return response()->json([
  $validated['voice_duration'] = $serverDuration;
  $validated['_voice_duration_verified'] = true;
  }
+ try {
+ $validated['_acoustic_analysis'] = app(AudioAcousticAnalysisService::class)->analyze($upload, $serverDuration);
+ } catch (\Throwable $error) {
+ $this->logAnswerAnalysisFallback('local_acoustic_analysis', $error, $session, $question);
+ $validated['_acoustic_analysis'] = ['status' => 'not_measured'];
+ }
+ if ($serverDuration === null && ($validated['_acoustic_analysis']['status']?? null) === 'measured') {
+ $decodedSeconds = (float) ($validated['_acoustic_analysis']['analyzed_seconds']?? 0);
+ if ($decodedSeconds >= 0.3) {
+ $serverDuration = max(1, min(7200, (int) round($decodedSeconds)));
+ $validated['voice_duration'] = $serverDuration;
+ $validated['_voice_duration_verified'] = true;
+ }
+ }
 
  $submittedTranscript = $this->cleanTranscribedAnswer($validated['speech_transcript']?? '');
  $proof = trim((string) ($validated['voice_transcription_proof']?? ''));
@@ -2897,10 +2914,23 @@ return response()->json([
 
  $responseMode = $this->isVoiceResponseMode($answer->response_mode?? $session->response_mode?? 'voice')? $this->normalizeResponseMode($answer->response_mode?? $session->response_mode?? 'voice'): 'voice';
  $duration = app(AudioDurationService::class)->seconds($upload);
+ try {
+ $acousticAnalysis = app(AudioAcousticAnalysisService::class)->analyze($upload, $duration);
+ } catch (\Throwable $error) {
+ $this->logAnswerAnalysisFallback('stored_local_acoustic_analysis', $error, $session, $answer->question);
+ $acousticAnalysis = ['status' => 'not_measured'];
+ }
+ if ($duration === null && ($acousticAnalysis['status']?? null) === 'measured') {
+ $decodedSeconds = (float) ($acousticAnalysis['analyzed_seconds']?? 0);
+ if ($decodedSeconds >= 0.3) {
+ $duration = max(1, min(7200, (int) round($decodedSeconds)));
+ }
+ }
  $deliveryMetrics = $this->deliveryMetricsFrom([
  'response_mode' => $responseMode,
  'voice_duration' => $duration?? 0,
  '_voice_duration_verified' => $duration!== null,
+ '_acoustic_analysis' => $acousticAnalysis,
  'pause_count' => 0,
  ], $transcript);
  $pronunciationAnalysis = app(LocalSpeechAssessmentService::class)
@@ -2910,6 +2940,7 @@ return response()->json([
  'response_mode' => $responseMode,
  'is_skipped' => (bool) ($answer->is_skipped?? false),
  'elapsed_seconds' => $this->clampInt($answer->elapsed_seconds?? 0, 0, 7200),
+ 'acoustic_analysis' => $acousticAnalysis,
  'pronunciation_analysis' => $pronunciationAnalysis,
  'pronunciation_score' => $pronunciationScore,
  ]);
@@ -3247,6 +3278,7 @@ return response()->json([
  'response_mode' => $responseMode,
  'is_skipped' => filter_var($validated['is_skipped']?? false, FILTER_VALIDATE_BOOLEAN),
  'elapsed_seconds' => $this->clampInt($validated['elapsed_seconds']?? 0, 0, 7200),
+ 'acoustic_analysis' => is_array($validated['_acoustic_analysis']?? null)? $validated['_acoustic_analysis']: null,
  'pronunciation_analysis' => $pronunciationAnalysis,
  'pronunciation_score' => $pronunciationScore,
  ]);
@@ -4049,9 +4081,9 @@ return response()->json([
  $hasMeasuredDuration = $hasVoiceTranscript && $voiceDuration > 0;
  $wpm = $hasMeasuredDuration? $this->clampInt(round(($wordCount / $voiceDuration) * 60), 0, 400): 0;
  $fillerWords = $hasVoiceTranscript? $this->clampInt(TranscriptService::countFillerWords($deliveryTranscript), 0, 500): 0;
- // Pauses require an audio-side detector. Browser counts are useful live hints,
- // but are not persisted as verified delivery evidence.
- $pauseCount = 0;
+ $acoustic = is_array($input['_acoustic_analysis']?? null)? $input['_acoustic_analysis']: [];
+ $pauseCount = $isVoiceMode && ($acoustic['status']?? null) === 'measured'
+ ? $this->clampInt($acoustic['pause_count']?? 0, 0, 500): 0;
 
  return [
  'wpm' => $wpm,
@@ -4079,6 +4111,7 @@ return response()->json([
  'wpm' => $answer->wpm?? 0,
  'filler_words_count' => $answer->filler_words_count?? 0,
  'pause_count' => $answer->pause_count?? 0,
+ 'acoustic_analysis' => data_get($answer->observation_data, 'delivery.acoustic'),
  'delivery_transcript' => $answer->delivery_transcript,
  'pronunciation_analysis' => $answer->pronunciation_analysis,
  'pronunciation_score' => $answer->pronunciation_score,
@@ -4352,6 +4385,9 @@ return response()->json([
  'type' => $questionType,
  'status' => 'active',
  'expected_guide' => filled($sourceMetadata['expected_guide']?? null)? $sourceMetadata['expected_guide']: $defaultCoaching['expected_guide'],
+ 'industry' => $sourceMetadata['industry']?? $session->job_category,
+ 'seniority' => $sourceMetadata['seniority']?? $session->question_seniority,
+ 'exemplar_answer' => $sourceMetadata['exemplar_answer']?? null,
  'mapped_skills' =>! empty($sourceMetadata['mapped_skills']?? [])? $sourceMetadata['mapped_skills']: $defaultCoaching['mapped_skills'],
  'source_name' => $sourceMetadata['source_name']?? null,
  'source_url' => $sourceMetadata['source_url']?? null,
@@ -4404,7 +4440,9 @@ return response()->json([
  $difficulty,
  $position,
  $existingQuestionTexts,
- (string) ($session->job_description?? '')
+ (string) ($session->job_description?? ''),
+ (string) ($session->job_category?? ''),
+ (string) ($session->question_seniority?? 'all')
  );
  if ($record) {
  $records[] = $record;
@@ -4473,7 +4511,7 @@ return response()->json([
  );
  }
 
- private function firstLocalSourceQuestionRecord(array $dataset, array $selectedTypes, string $difficulty, string $position, array $existingQuestionTexts, string $jobDescription = ''):?array
+ private function firstLocalSourceQuestionRecord(array $dataset, array $selectedTypes, string $difficulty, string $position, array $existingQuestionTexts, string $jobDescription = '', ?string $industry = null, ?string $seniority = null):?array
  {
  $metadata = QuestionDatasetProvider::sourceMetadata($dataset);
  $difficulty = ucfirst(strtolower(trim($difficulty)))?: 'Medium';
@@ -4490,9 +4528,13 @@ return response()->json([
  ['difficulty' => true],
  ['difficulty' => false],
  ];
+ $hasCatalogFilter = trim((string) $industry) !== '' || ! in_array(strtolower(trim((string) $seniority)), ['', 'all'], true);
+ $questionPool = $hasCatalogFilter
+ ? QuestionDatasetProvider::filterQuestions((array) ($dataset['questions']?? []), $industry, $seniority)
+ : (array) ($dataset['questions']?? []);
 
  foreach ($passes as $pass) {
- foreach (($dataset['questions']?? []) as $question) {
+ foreach ($questionPool as $question) {
  if (! is_array($question)) {
  continue;
  }
@@ -4529,12 +4571,19 @@ return response()->json([
  'type' => $questionType,
  'difficulty' => $questionDifficulty,
  'expected_guide' => trim((string) ($question['expected_guide']?? '')),
+ 'industry' => $question['industry']?? null,
+ 'seniority' => $question['seniority']?? null,
+ 'exemplar_answer' => trim((string) ($question['exemplar_answer']?? '')),
  'mapped_skills' => array_values(array_filter((array) ($question['mapped_skills']?? ($dataset['default_skills']?? [])))),
  'source_name' => $question['source_name']?? $metadata['source_name']?? null,
  'source_url' => $question['source_url']?? $metadata['source_url']?? null,
  'source_type' => $question['source_type']?? $metadata['source_type']?? 'dataset',
  ]);
  }
+ }
+
+ if ($hasCatalogFilter) {
+ return $this->firstLocalSourceQuestionRecord($dataset, $selectedTypes, $difficulty, $position, $existingQuestionTexts, $jobDescription);
  }
 
  return null;
@@ -4751,6 +4800,8 @@ return response()->json([
  ->whereNull('interview_session_id')
  ->where('status', 'active')
  ->where('difficulty', $session->difficulty)
+ ->when(filled($session->job_category), fn ($query) => $query->where('industry', $session->job_category))
+ ->when(! in_array((string) $session->question_seniority, ['', 'all'], true), fn ($query) => $query->whereIn('seniority', [$session->question_seniority, 'all']))
  ->when(! empty($selectedQuestionTypes), fn ($query) => $query->whereIn('type', $selectedQuestionTypes));
 
  $alignment = app(InterviewQuestionAlignmentService::class);
@@ -4778,6 +4829,9 @@ return response()->json([
  'question_text' => $question->question_text,
  'type' => $question->type,
  'expected_guide' => $question->expected_guide,
+ 'industry' => $question->industry,
+ 'seniority' => $question->seniority,
+ 'exemplar_answer' => $question->exemplar_answer,
  'mapped_skills' => $question->mapped_skills?? [],
  'source_name' => $question->source_name,
  'source_url' => $question->source_url,

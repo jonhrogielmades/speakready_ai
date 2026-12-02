@@ -751,6 +751,8 @@ Recommended container settings:
 - `QUEUE_CONNECTION=database`
 - `SESSION_DRIVER=database`
 
+Optional peer/instructor review videos are limited to 50 MiB per file by Laravel. The included container allows 55 MiB PHP file uploads and 60 MiB multipart requests through PHP and Nginx; any upstream proxy must also allow at least 60 MiB. The image includes `ffprobe` (from FFmpeg) to measure video duration for time-coded feedback validation.
+
 On startup, `docker-start.sh`:
 
 - Creates required storage and cache directories.

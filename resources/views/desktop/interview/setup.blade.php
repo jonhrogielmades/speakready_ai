@@ -87,6 +87,7 @@
  $oldInterviewerAvatar = $errors->any() ? old('interviewer_avatar') : null;
  $setupDefaults = [
  'difficulty' => old('difficulty', ''),
+ 'question_seniority' => old('question_seniority', 'all'),
  'num_questions' => (string) old('num_questions', ''),
  'time_limit' => (string) old('time_limit', ''),
  'interview_focus' => old('interview_focus', $selectedScenario['focus']?? ''),
@@ -331,6 +332,16 @@
  </label>
  </div>
  <div class="setup-inline-error" id="difficultyError" role="alert" hidden>Select a difficulty level.</div>
+
+ <div class="structure-select-wrap" style="margin:12px 0;">
+ <label class="olbl" for="questionSeniority">Question seniority</label>
+ <select class="oinp setup-input" name="question_seniority" id="questionSeniority">
+ @foreach(['all' => 'All levels', 'entry' => 'Entry', 'mid' => 'Mid', 'senior' => 'Senior'] as $value => $label)
+ <option value="{{ $value }}" @selected($setupDefaults['question_seniority'] === $value)>{{ $label }}</option>
+ @endforeach
+ </select>
+ <small class="text-muted">Practice questions are selected for this level when the question bank has matching metadata.</small>
+ </div>
 
  <div class="structure-select-grid">
  <div>

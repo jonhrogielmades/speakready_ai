@@ -11,6 +11,29 @@ use PHPUnit\Framework\TestCase;
 
 class EvidenceBasedCoachingServiceTest extends TestCase
 {
+    public function test_it_withholds_implausible_pause_adjusted_pace_from_a_short_energy_span(): void
+    {
+        $service = new EvidenceBasedCoachingService;
+        $answer = implode(' ', array_fill(0, 20, 'word'));
+        $metrics = [
+            'response_mode' => 'voice',
+            'voice_duration' => 60,
+            'acoustic_analysis' => [
+                'status' => 'measured',
+                'pause_count' => 2,
+                'pause_adjusted_seconds' => 1,
+            ],
+        ];
+
+        $noisy = $service->normalizeObservationData(null, $answer, $metrics, false);
+        $this->assertSame(20, $noisy['delivery']['wpm']);
+        $this->assertNull($noisy['delivery']['pause_adjusted_wpm']);
+
+        $metrics['acoustic_analysis']['pause_adjusted_seconds'] = 10;
+        $plausible = $service->normalizeObservationData(null, $answer, $metrics, false);
+        $this->assertSame(120, $plausible['delivery']['pause_adjusted_wpm']);
+    }
+
     public function test_transcript_cleaning_preserves_repeated_filler_evidence(): void
     {
         $cleaned = TranscriptService::clean('Um um um um I paused. You know you know I continued. The result the result was verified.');

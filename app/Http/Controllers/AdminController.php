@@ -450,6 +450,9 @@ class AdminController extends Controller
  $request->merge([
  'question_text' => trim((string) $request->input('question_text')),
  'expected_guide' => $this->nullableTrimmedString($request->input('expected_guide')),
+ 'industry' => $this->nullableTrimmedString($request->input('industry')),
+ 'seniority' => $this->nullableTrimmedString($request->input('seniority')),
+ 'exemplar_answer' => $this->nullableTrimmedString($request->input('exemplar_answer')),
  'mapped_skills' => $this->nullableTrimmedString($request->input('mapped_skills')),
  'source_name' => $this->nullableTrimmedString($request->input('source_name')),
  'source_url' => $this->nullableTrimmedString($request->input('source_url')),
@@ -473,6 +476,9 @@ class AdminController extends Controller
  'type' => ['required', Rule::in(self::QUESTION_TYPES)],
  'status' => ['nullable', Rule::in(self::QUESTION_STATUSES)],
  'expected_guide' => ['nullable', 'string', 'max:10000'],
+ 'industry' => ['nullable', 'string', 'max:100'],
+ 'seniority' => ['nullable', Rule::in(['all', 'entry', 'mid', 'senior'])],
+ 'exemplar_answer' => ['nullable', 'string', 'max:10000'],
  'mapped_skills' => ['nullable', 'string', 'max:1000'],
  'source_name' => ['nullable', 'string', 'max:255'],
  'source_url' => ['nullable', 'url:http,https', 'max:2048'],
@@ -489,6 +495,9 @@ class AdminController extends Controller
  'type' => $validated['type'],
  'status' => $validated['status']?? 'active',
  'expected_guide' => $validated['expected_guide']?? null,
+ 'industry' => $validated['industry']?? 'General',
+ 'seniority' => $validated['seniority']?? 'all',
+ 'exemplar_answer' => $validated['exemplar_answer']?? null,
  'mapped_skills' => $this->parseQuestionSkills($validated['mapped_skills']?? null),
  'source_name' => $validated['source_name']?? null,
  'source_url' => $validated['source_url']?? null,
@@ -508,6 +517,9 @@ class AdminController extends Controller
  'type' => 'required|in:Behavioral,Situational,Technical,Personal',
  'status' => 'required|in:active,inactive',
  'expected_guide' => 'nullable|string',
+ 'industry' => 'nullable|string|max:100',
+ 'seniority' => 'nullable|in:all,entry,mid,senior',
+ 'exemplar_answer' => 'nullable|string|max:10000',
  'mapped_skills' => 'nullable|string',
  'source_name' => 'nullable|string|max:255',
  'source_url' => 'nullable|url',
@@ -523,6 +535,9 @@ class AdminController extends Controller
  'type' => $request->type,
  'status' => $request->status,
  'expected_guide' => $request->expected_guide,
+ 'industry' => $request->industry ?: 'General',
+ 'seniority' => $request->seniority ?: 'all',
+ 'exemplar_answer' => $request->exemplar_answer,
  'mapped_skills' => $skills,
  'source_name' => $request->source_name,
  'source_url' => $request->source_url,
@@ -709,6 +724,9 @@ class AdminController extends Controller
  $categories = Category::withCount([
  'questions as questions_count' => fn ($query) => $query->whereNull('interview_session_id'),
  ])->get();
+ $industryOptions = collect(array_keys((array) config('speakready_scope.job_positions', [])))
+ ->merge(Question::query()->whereNull('interview_session_id')->whereNotNull('industry')->distinct()->pluck('industry'))
+ ->push('General')->filter()->unique()->sort()->values();
 
  $totalQuestions = $questions->count();
  $activeQuestions = $questions->where('status', 'active')->count();
@@ -726,6 +744,7 @@ class AdminController extends Controller
  return $this->mobileView('admin.questions', compact(
  'questions',
  'categories',
+ 'industryOptions',
  'totalQuestions',
  'activeQuestions',
  'totalCategories',
@@ -911,6 +930,9 @@ class AdminController extends Controller
  $categoryId = trim((string) ($record['category_id']?? ''));
  $sourceUrl = $this->nullableTrimmedString($record['source_url']?? null);
  $provider = $this->nullableTrimmedString($record['ai_provider']?? null);
+ $industry = $this->nullableTrimmedString($record['industry']?? null);
+ $seniority = strtolower(trim((string) ($record['seniority']?? 'all')))?: 'all';
+ $exemplarAnswer = $this->nullableTrimmedString($record['exemplar_answer']?? null);
  $errors = [];
 
  if ($questionText === '') {
@@ -942,6 +964,15 @@ class AdminController extends Controller
  if (mb_strlen((string) ($record['expected_guide']?? ''))> 10000) {
  $errors[] = 'Expected Guide exceeds 10000 characters';
  }
+ if ($industry!== null && mb_strlen($industry)> 100) {
+ $errors[] = 'Industry exceeds 100 characters';
+ }
+ if (! in_array($seniority, ['all', 'entry', 'mid', 'senior'], true)) {
+ $errors[] = 'Seniority must be all, entry, mid, or senior';
+ }
+ if ($exemplarAnswer!== null && mb_strlen($exemplarAnswer)> 10000) {
+ $errors[] = 'Model Exemplar Answer exceeds 10000 characters';
+ }
  if (mb_strlen((string) ($record['mapped_skills']?? ''))> 1000) {
  $errors[] = 'Mapped Skills exceeds 1000 characters';
  }
@@ -972,6 +1003,9 @@ class AdminController extends Controller
  'difficulty' => $difficulty,
  'status' => $status,
  'expected_guide' => $this->nullableTrimmedString($record['expected_guide']?? null),
+ 'industry' => $industry?? 'General',
+ 'seniority' => $seniority,
+ 'exemplar_answer' => $exemplarAnswer,
  'mapped_skills' => $this->parseQuestionSkills($record['mapped_skills']?? null),
  'source_name' => $this->nullableTrimmedString($record['source_name']?? null),
  'source_url' => $sourceUrl,
@@ -1076,6 +1110,9 @@ class AdminController extends Controller
  'type' => $this->normalizeQuestionChoice($questionData['type']?? null, self::QUESTION_TYPES)?? 'Behavioral',
  'difficulty' => $this->normalizeQuestionChoice($questionData['difficulty']?? null, self::QUESTION_DIFFICULTIES)?? 'Medium',
  'expected_guide' => $this->nullableTrimmedString($questionData['expected_guide']?? null),
+ 'industry' => $this->nullableTrimmedString($questionData['industry']?? null)?? 'General',
+ 'seniority' => $this->nullableTrimmedString($questionData['seniority']?? null)?? 'all',
+ 'exemplar_answer' => $this->nullableTrimmedString($questionData['exemplar_answer']?? null),
  'mapped_skills' => $this->parseQuestionSkills($questionData['mapped_skills']?? null),
  'source_name' => $this->nullableTrimmedString($questionData['source_name']?? null),
  'source_url' => $this->nullableTrimmedString($questionData['source_url']?? null),
@@ -1125,6 +1162,9 @@ class AdminController extends Controller
  'Difficulty',
  'Status',
  'Expected Guide',
+ 'Industry',
+ 'Seniority',
+ 'Model Exemplar Answer',
  'Mapped Skills',
  'Source Name',
  'Source URL',
@@ -1147,6 +1187,9 @@ class AdminController extends Controller
  $question->difficulty,
  $question->status,
  admin_without_restricted_country_text($question->expected_guide),
+ $question->industry,
+ $question->seniority,
+ admin_without_restricted_country_text($question->exemplar_answer),
  implode(' | ', (array) ($question->mapped_skills?? [])),
  admin_without_restricted_country_text($question->source_name),
  $question->source_url,
@@ -1237,6 +1280,9 @@ class AdminController extends Controller
  'difficulty', 'level' => 'difficulty',
  'status' => 'status',
  'expected_guide', 'expected_answer', 'expected_answer_guide', 'answer_guide' => 'expected_guide',
+ 'industry', 'job_industry' => 'industry',
+ 'seniority', 'experience_level' => 'seniority',
+ 'exemplar_answer', 'model_exemplar_answer', 'sample_answer', 'model_answer' => 'exemplar_answer',
  'mapped_skills', 'skills', 'skill' => 'mapped_skills',
  'source_name', 'source' => 'source_name',
  'source_url', 'url' => 'source_url',

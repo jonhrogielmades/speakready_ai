@@ -40,6 +40,9 @@ class QuestionSchema
             'type',
             'status',
             'expected_guide',
+            'industry',
+            'seniority',
+            'exemplar_answer',
             'mapped_skills',
             'source_name',
             'source_url',
@@ -71,6 +74,15 @@ class QuestionSchema
                 }
                 if (self::isMissing($missing, 'expected_guide')) {
                     $table->text('expected_guide')->nullable();
+                }
+                if (self::isMissing($missing, 'industry')) {
+                    $table->string('industry')->nullable()->index();
+                }
+                if (self::isMissing($missing, 'seniority')) {
+                    $table->string('seniority', 16)->nullable()->index();
+                }
+                if (self::isMissing($missing, 'exemplar_answer')) {
+                    $table->text('exemplar_answer')->nullable();
                 }
                 if (self::isMissing($missing, 'mapped_skills')) {
                     $table->json('mapped_skills')->nullable();
@@ -111,6 +123,9 @@ class QuestionSchema
                 'type',
                 'status',
                 'expected_guide',
+                'industry',
+                'seniority',
+                'exemplar_answer',
                 'mapped_skills',
                 'source_name',
                 'source_url',
@@ -132,6 +147,9 @@ class QuestionSchema
             $table->string('type')->default('Behavioral');
             $table->string('status')->default('active');
             $table->text('expected_guide')->nullable();
+            $table->string('industry')->nullable()->index();
+            $table->string('seniority', 16)->nullable()->index();
+            $table->text('exemplar_answer')->nullable();
             $table->json('mapped_skills')->nullable();
             $table->string('source_name')->nullable();
             $table->text('source_url')->nullable();

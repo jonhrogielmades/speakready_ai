@@ -91,6 +91,23 @@
                                 <div class="invalid-feedback d-block" data-server-error>{{ $addQuestionErrors->first('expected_guide') }}</div>
                             @endif
 
+                            <label class="olbl mt-3" for="addIndustry">Industry</label>
+                            <select class="oinp" name="industry" id="addIndustry">
+                                @foreach($industryOptions as $industry)
+                                    <option value="{{ $industry }}" @selected(old('industry', 'General') === $industry)>{{ $industry }}</option>
+                                @endforeach
+                            </select>
+
+                            <label class="olbl mt-3" for="addSeniority">Seniority</label>
+                            <select class="oinp" name="seniority" id="addSeniority">
+                                @foreach(['all' => 'All levels', 'entry' => 'Entry', 'mid' => 'Mid', 'senior' => 'Senior'] as $value => $label)
+                                    <option value="{{ $value }}" @selected(old('seniority', 'all') === $value)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+
+                            <label class="olbl mt-3" for="addExemplarAnswer">Model exemplar answer</label>
+                            <textarea class="oinp" name="exemplar_answer" id="addExemplarAnswer" rows="4" maxlength="10000" placeholder="Optional illustrative answer; verify source and role fit before publishing">{{ old('exemplar_answer') }}</textarea>
+
                             <label class="olbl mt-3" for="addMappedSkills">Mapped Skills</label>
                             <input class="oinp {{ $addQuestionErrors->has('mapped_skills') ? 'is-invalid' : '' }}" type="text" name="mapped_skills" id="addMappedSkills" maxlength="1000" value="{{ $addQuestionHasErrors ? old('mapped_skills') : '' }}" placeholder="Communication, Professionalism, Role Fit">
                             <div class="form-text text-muted">Separate multiple skills with commas.</div>
@@ -319,9 +336,20 @@ function filterCategory(categoryId) {
         categorySelect.value = selectedCategory;
     }
 
+    filterQuestionBank();
+}
+
+function filterQuestionBank() {
+    const category = document.getElementById('categoryFilterSelect')?.value || 'all';
+    const industry = document.getElementById('industryFilterSelect')?.value || 'all';
+    const seniority = document.getElementById('seniorityFilterSelect')?.value || 'all';
     document.querySelectorAll('.question-row').forEach(row => {
-        row.style.display = selectedCategory === 'all' || row.dataset.categoryId === selectedCategory ? '' : 'none';
+        const visible = (category === 'all' || row.dataset.categoryId === category)
+            && (industry === 'all' || row.dataset.industry === industry)
+            && (seniority === 'all' || row.dataset.seniority === seniority);
+        row.style.display = visible ? '' : 'none';
     });
+    toggleBulkDeleteBtn();
 }
 
 function toggleAllQuestions(source) {

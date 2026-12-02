@@ -30,6 +30,7 @@
  </div>
  </div>
  <div class="text-md-end d-flex gap-4 align-items-center flex-wrap mt-3 mt-md-0 feedback-report-header-actions">
+ <a href="{{ route('interview.human-review.owner', $sessionRecord) }}" class="btn btn-outline-primary">Peer and instructor review</a>
  <div class="dropdown mt-2 mt-md-0 d-flex w-100 w-md-auto feedback-report-actions">
  <button class="btn btn-outline-secondary dropdown-toggle flex-grow-1 flex-md-grow-0 btn-shine" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="border-color:var(--bd);color:var(--tx);border-radius:12px;font-weight:600;">
  <i class="fa-solid fa-download me-2"></i>Export

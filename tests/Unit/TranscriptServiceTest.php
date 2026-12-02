@@ -100,4 +100,17 @@ class TranscriptServiceTest extends TestCase
             TranscriptService::countFillerWords('Um, I mean, you know, I basically used, uh, monitoring.')
         );
     }
+
+    public function test_it_canonicalizes_transcribed_phonetic_variants_without_substring_matches(): void
+    {
+        $breakdown = TranscriptService::fillerWordBreakdown(
+            "Uhm, ummm, uhhh, err, hmm, y'know, ya know, sorta, kinda. The human knows the actual result."
+        );
+
+        $this->assertSame(9, array_sum($breakdown));
+        $this->assertSame(2, $breakdown['um']);
+        $this->assertSame(1, $breakdown['uh']);
+        $this->assertSame(2, $breakdown['you know']);
+        $this->assertArrayNotHasKey('actually', $breakdown);
+    }
 }

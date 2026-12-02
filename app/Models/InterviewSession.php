@@ -20,6 +20,7 @@ class InterviewSession extends Model
         'difficulty',
         'target_position',
         'job_category',
+        'question_seniority',
         'resume_text',
         'job_description',
         'num_questions',

@@ -141,6 +141,15 @@ final class AccountDeletionService
     {
         $recordings = [];
 
+        if (Schema::hasTable('interview_sessions')) {
+            $reviewSessionIds = DB::table('interview_sessions')
+                ->where('user_id', $userId)
+                ->pluck('id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+            $recordings = array_merge($recordings, $this->recordingCleanup->reviewVideos($reviewSessionIds));
+        }
+
         if ($this->hasRecordingColumns('interview_answers')
             && Schema::hasTable('interview_sessions')
             && Schema::hasColumn('interview_sessions', 'user_id')

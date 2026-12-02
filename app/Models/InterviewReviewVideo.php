@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class InterviewReviewVideo extends Model
+{
+    protected $fillable = [
+        'interview_session_id', 'interview_answer_id', 'disk', 'path',
+        'mime_type', 'byte_size', 'duration_seconds', 'reported_duration_seconds', 'recorded_at',
+    ];
+
+    protected $casts = ['recorded_at' => 'datetime'];
+
+    public function answer()
+    {
+        return $this->belongsTo(InterviewAnswer::class, 'interview_answer_id');
+    }
+
+    public function session()
+    {
+        return $this->belongsTo(InterviewSession::class, 'interview_session_id');
+    }
+
+    public function feedback()
+    {
+        return $this->hasMany(InterviewReviewFeedback::class, 'review_video_id');
+    }
+}
