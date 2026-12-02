@@ -5283,6 +5283,10 @@ class UserSideHardeningTest extends TestCase
 
  try {
  foreach ([
+ 'interview_review_timecodes',
+ 'interview_review_feedback',
+ 'interview_review_invites',
+ 'interview_review_videos',
  'interview_answer_provider_reviews',
  'feedback_audit_logs',
  'mentor_review_comments',
