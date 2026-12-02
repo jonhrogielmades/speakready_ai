@@ -132,7 +132,10 @@
  </div>
  @endif
 
- @if(($sessionRecord->status ?? null) === 'completed' && \App\Services\QuestionIntentService::starApplicable($answer->question))
+ @if(($sessionRecord->status ?? null) === 'completed'
+ && ! ($sessionRecord->game_level_id ?? null)
+ && $answer instanceof \App\Models\InterviewAnswer
+ && \App\Services\QuestionIntentService::starApplicable($answer->question))
  @include('shared.partials.interview-star-self-assessment', ['answer' => $answer])
  @endif
 
