@@ -509,7 +509,7 @@ class ReliabilityHardeningTest extends TestCase
  $this->assertStringContainsString('Tell me about a nursing handoff', $capturedPrompt);
  }
 
- public function test_user_start_saves_provider_generated_opening_intro_without_question_count(): void
+ public function test_user_start_prepares_selected_provider_questions_and_saves_them_to_the_admin_bank(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category(['title' => 'Job Interview']);
@@ -518,15 +518,20 @@ class ReliabilityHardeningTest extends TestCase
  'is_primary' => true,
  ]);
  $generatedOpening = "Hi, nice to meet you. I will be your AI interviewer for the Backend Developer interview. No need to be perfect; answer naturally. Tell me about yourself.";
+ $generatedQuestions = array_map(
+  fn (int $index): string => "For the Backend Developer role, how would you diagnose API failure scenario {$index}?",
+  range(1, 5)
+ );
 
  Http::fake([
- 'api.openai.com/*' => Http::response([
- 'choices' => [[
- 'message' => [
- 'content' => $generatedOpening,
- ],
- ]],
- ], 200),
+ 'api.openai.com/*' => function ($request) use ($generatedOpening, $generatedQuestions) {
+  $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+  $content = str_contains($prompt, 'Generate 5 mock interview questions')
+   ? json_encode(['questions' => $generatedQuestions])
+   : $generatedOpening;
+
+  return Http::response(['choices' => [['message' => ['content' => $content]]]], 200);
+ },
  ]);
 
  $this->actingAs($user)
@@ -545,13 +550,26 @@ class ReliabilityHardeningTest extends TestCase
  $session = InterviewSession::where('user_id', $user->id)->firstOrFail();
  $startQuestions = Question::where('interview_session_id', $session->id)->get();
 
- $this->assertCount(1, $startQuestions);
+ $this->assertCount(6, $startQuestions);
  $openingQuestion = $startQuestions->first();
  $this->assertSame($generatedOpening, $openingQuestion->question_text);
  $this->assertStringNotContainsString('questions', strtolower($openingQuestion->question_text));
  $this->assertStringNotContainsString('karyl', strtolower($openingQuestion->question_text));
  $this->assertSame('openai', $openingQuestion->ai_provider);
  $this->assertSame('real_interview_opening', $openingQuestion->source_type);
+ $practiceQuestions = $startQuestions->where('source_type', 'ai_generated');
+ $this->assertCount(5, $practiceQuestions);
+ $this->assertEqualsCanonicalizing($generatedQuestions, $practiceQuestions->pluck('question_text')->all());
+ foreach ($practiceQuestions as $practiceQuestion) {
+  $this->assertSame('openai', $practiceQuestion->ai_provider);
+  $this->assertDatabaseHas('questions', [
+   'interview_session_id' => null,
+   'category_id' => $category->id,
+   'question_text' => $practiceQuestion->question_text,
+   'source_type' => 'ai_generated',
+   'ai_provider' => 'openai',
+  ]);
+ }
  Http::assertSent(fn ($request) => str_contains($request->url(), 'api.openai.com'));
  }
 

@@ -334,6 +334,7 @@ class InterviewController extends Controller
  }
  $openingSession = new InterviewSession($sessionAttributes);
  $openingSession->setRelation('category', $category);
+ $questionDataset = $this->datasetForSession($openingSession);
  try {
   $openingIntro = AIService::generateInterviewOpeningIntro(
    $openingSession,
@@ -349,26 +350,74 @@ class InterviewController extends Controller
   return back()->withErrors(['ai_provider' => 'The AI interviewer could not prepare the interview opening. Please try again.'])->withInput();
  }
 
- $this->discardActiveInterviewSessions(Auth::id());
- $session = InterviewSession::create($sessionAttributes);
-
- $this->createInterviewQuestion(
- $session,
- $category,
- $openingIntroText,
- $validated['difficulty'],
- ['Personal'],
- 0,
- [
- 'question_type' => 'Personal',
- 'expected_guide' => 'Give a concise overview of who you are, your relevant background or experience, and how it connects to the role or opportunity. Share only interview-appropriate personal details.',
- 'mapped_skills' => ['self_introduction', 'communication_clarity', 'professional_presence'],
- 'source_name' => 'AI-generated interview opening',
- 'source_url' => null,
- 'source_type' => 'real_interview_opening',
- 'ai_provider' => $openingIntroProvider,
- ]
+ $preparedQuestions = $this->prepareInterviewQuestionSet(
+  $openingSession,
+  $openingProvider,
+  $questionDataset,
+  $openingIntroText
  );
+ if (count($preparedQuestions) !== $requestedQuestionCount) {
+  return back()->withErrors([
+   'ai_provider' => "The AI providers could not prepare all {$requestedQuestionCount} role-specific questions. Please try again.",
+  ])->withInput();
+ }
+
+ try {
+  $session = DB::transaction(function () use ($sessionAttributes, $category, $openingIntroText, $openingIntroProvider, $validated, $preparedQuestions, $questionTypes) {
+   $session = InterviewSession::create($sessionAttributes);
+   $openingQuestion = $this->createInterviewQuestion(
+    $session,
+    $category,
+    $openingIntroText,
+    $validated['difficulty'],
+    ['Personal'],
+    0,
+    [
+     'question_type' => 'Personal',
+     'expected_guide' => 'Give a concise overview of who you are, your relevant background or experience, and how it connects to the role or opportunity. Share only interview-appropriate personal details.',
+     'mapped_skills' => ['self_introduction', 'communication_clarity', 'professional_presence'],
+     'source_name' => 'AI-generated interview opening',
+     'source_url' => null,
+     'source_type' => 'real_interview_opening',
+     'ai_provider' => $openingIntroProvider,
+    ]
+   );
+   if (! $openingQuestion) {
+    throw new \RuntimeException('The AI interview opening could not be saved.');
+   }
+
+   foreach ($preparedQuestions as $index => $preparedQuestion) {
+    $metadata = $this->aiGeneratedQuestionSourceMetadata($preparedQuestion['provider']);
+    if ($preparedQuestion['type'] !== null) {
+     $metadata['question_type'] = $preparedQuestion['type'];
+    }
+    $question = $this->createInterviewQuestion(
+     $session,
+     $category,
+     $preparedQuestion['text'],
+     $validated['difficulty'],
+     $questionTypes,
+     $index + 1,
+     $metadata,
+     true
+    );
+    if (! $question) {
+     throw new \RuntimeException('An AI interview question could not be saved.');
+    }
+   }
+
+   return $session;
+  }, 3);
+ } catch (\Throwable $error) {
+  Log::error('AI interview question set could not be saved.', [
+   'user_id' => Auth::id(),
+   'error_type' => $error::class,
+  ]);
+
+  return back()->withErrors(['ai_provider' => 'The AI interview questions could not be saved. Please try again.'])->withInput();
+ }
+
+ $this->discardActiveInterviewSessions(Auth::id(), $session->id);
 
  session()->forget([
  'game_level_id',
@@ -449,6 +498,9 @@ class InterviewController extends Controller
  if (! $question) {
  return response()->json(['error' => 'Question does not belong to this interview session.'], 403);
  }
+ if ($this->hasPreparedInterviewQuestionSet($session) && ! $this->canSubmitPreparedInterviewQuestion($session, $question)) {
+  return response()->json(['error' => 'Answer the current interview question before moving ahead.'], 409);
+ }
 
  $validated['response_mode'] = $this->normalizeResponseMode($session->response_mode?? 'text');
 
@@ -514,10 +566,18 @@ class InterviewController extends Controller
  return false;
  }
 
+ $currentQuestionIndex = $this->hasPreparedInterviewQuestionSet($lockedSession)
+  ? min(
+   (int) $lockedSession->num_questions,
+   InterviewAnswer::where('interview_session_id', $lockedSession->id)
+    ->whereNull('retry_of_answer_id')
+    ->count()
+  )
+  : ($validated['current_question_index']?? $lockedSession->current_question_index);
  $lockedSession->forceFill([
  'notes' => $validated['notes']?? $lockedSession->notes,
  'duration_seconds' => $validated['duration_seconds']?? $lockedSession->duration_seconds,
- 'current_question_index' => $validated['current_question_index']?? $lockedSession->current_question_index,
+ 'current_question_index' => $currentQuestionIndex,
  'session_state' => $validated['session_state']?? $lockedSession->session_state,
  ])->save();
 
@@ -641,7 +701,8 @@ class InterviewController extends Controller
  if (! $question) {
  return response()->json(['error' => 'Question does not belong to this interview session.'], 403);
  }
- if (! $followUpEnabled) {
+ $preparedQuestionSet = $this->hasPreparedInterviewQuestionSet($session);
+ if (! $followUpEnabled && ! $preparedQuestionSet) {
  return response()->json([
  'success' => false,
  'error_code' => 'ai_interview_follow_up_disabled',
@@ -669,6 +730,9 @@ class InterviewController extends Controller
  $session->refresh();
  if ($session->status !== 'in_progress') {
  return response()->json(['error' => 'Interview session is no longer active.'], 409);
+ }
+ if ($preparedQuestionSet && ! $this->canSubmitPreparedInterviewQuestion($session, $question)) {
+  return response()->json(['error' => 'Answer the current interview question before moving ahead.'], 409);
  }
 
  $resumeSavedAnswer = (bool) ($validated['resume_saved_answer']?? false);
@@ -725,6 +789,15 @@ class InterviewController extends Controller
 
  $existingNextQuestion = $this->nextQuestionInSequence($questionSequence, $currentQuestionIndex, $targetQuestionCount);
  if ($existingNextQuestion) {
+ if ($this->isPreparedInterviewQuestionSequence($questionSequence, $session)) {
+  $revealedIndex = InterviewAnswer::where('interview_session_id', $session->id)
+   ->whereNull('retry_of_answer_id')
+   ->count();
+  $session->forceFill(['current_question_index' => min($targetQuestionCount - 1, $revealedIndex)])->save();
+
+  return $this->nextQuestionResponse($existingNextQuestion);
+ }
+
  $nextQuestionAlreadyAnswered = InterviewAnswer::where('interview_session_id', $session->id)
  ->where('question_id', $existingNextQuestion->id)
  ->whereNull('retry_of_answer_id')
@@ -4475,6 +4548,105 @@ return response()->json([
  return $sessionQuestion;
  }
 
+ /**
+  * Prepare the whole role-based sequence before a session is opened. A short,
+  * repeated, or mismatched provider result never becomes a local question.
+  *
+  * @return array<int, array{text: string, provider: string, type: ?string}>
+  */
+ private function prepareInterviewQuestionSet(InterviewSession $session, string $requestedProvider, ?array $dataset, string $openingText): array
+ {
+  $count = max(1, min(30, (int) $session->num_questions));
+  $position = trim((string) $session->target_position);
+  $selectedTypes = $this->decodeQuestionTypes($session->question_types);
+  $plan = [];
+  $groups = [];
+  for ($index = 0; $index < $count; $index++) {
+   $type = $selectedTypes === [] ? null : $selectedTypes[$index % count($selectedTypes)];
+   $key = $type ?? 'Mixed';
+   $plan[] = $key;
+   $groups[$key] ??= ['type' => $type, 'needed' => 0, 'questions' => []];
+   $groups[$key]['needed']++;
+  }
+
+  $alignment = app(InterviewQuestionAlignmentService::class);
+  $languageConfig = $this->currentLanguageConfig();
+  $checkEnglishQuestionType = ($languageConfig['code'] ?? 'en') === 'en';
+  $seen = [$this->normalizedQuestionText($openingText) => true];
+  $excluded = [$openingText];
+  $batchSize = 10;
+  foreach ($groups as &$group) {
+   $attemptLimit = max(3, (int) ceil($group['needed'] / $batchSize) * 3);
+   for ($attempt = 0; $attempt < $attemptLimit && count($group['questions']) < $group['needed']; $attempt++) {
+    $remaining = $group['needed'] - count($group['questions']);
+    $generation = AIService::generateQuestionsWithProvider(
+     min($batchSize, $remaining),
+     $position,
+     (string) $session->difficulty,
+     (string) $session->interview_focus,
+     $requestedProvider,
+     $session->resume_text,
+     $session->job_description,
+     $group['type'] === null ? [] : [$group['type']],
+     (string) ($session->ai_assistance_level ?: 'standard'),
+     $dataset,
+     $languageConfig,
+     (bool) data_get($session->accommodation_profile, 'simplified_questions', false),
+     [
+      'exclude_question_texts' => $excluded,
+      'question_validator' => $checkEnglishQuestionType && $group['type'] !== null
+       ? fn (string $question): bool => $this->questionMatchesSelectedType($question, $group['type'])
+       : null,
+     ]
+    );
+    if (empty($generation['questions'])) {
+     break;
+    }
+
+    foreach ($generation['questions'] as $generatedIndex => $generatedText) {
+     $provider = AIService::normalizeProviderKey($generation['question_providers'][$generatedIndex] ?? $generation['provider'] ?? null);
+     $questionText = trim(preg_replace('/\s+/u', ' ', (string) $generatedText) ?? '');
+     $normalized = $this->normalizedQuestionText($questionText);
+     if ($provider === '' || $normalized === '' || isset($seen[$normalized])) {
+      continue;
+     }
+     $excluded[] = $questionText;
+     if (! $alignment->isRoleRelevant($questionText, $position, (string) $session->job_description)
+      || ($checkEnglishQuestionType && $group['type'] !== null && ! $this->questionMatchesSelectedType($questionText, $group['type']))) {
+      continue;
+     }
+     $seen[$normalized] = true;
+     $group['questions'][] = [
+      'text' => $questionText,
+      'provider' => $provider,
+      'type' => $group['type'],
+     ];
+     if (count($group['questions']) >= $group['needed']) {
+      break;
+     }
+    }
+   }
+   if (count($group['questions']) !== $group['needed']) {
+    Log::warning('AI interview question set was incomplete after provider generation.', [
+     'target_position' => $position,
+     'question_type' => $group['type'],
+     'requested_count' => $group['needed'],
+     'prepared_count' => count($group['questions']),
+    ]);
+
+    return [];
+   }
+  }
+  unset($group);
+
+  $ordered = [];
+  foreach ($plan as $key) {
+   $ordered[] = array_shift($groups[$key]['questions']);
+  }
+
+  return $ordered;
+ }
+
  private function preloadInitialInterviewQuestion(InterviewSession $session, Category $category, string $requestedProvider = ''): void
  {
  if ((int) ($session->num_questions?? 1) < 1 || $this->hasNonOpeningQuestion($session)) {
@@ -4707,6 +4879,34 @@ return response()->json([
  ->get();
  }
 
+ private function hasPreparedInterviewQuestionSet(InterviewSession $session): bool
+ {
+  return $this->isPreparedInterviewQuestionSequence($this->orderedQuestionsForSession($session), $session);
+ }
+
+ private function canSubmitPreparedInterviewQuestion(InterviewSession $session, Question $question): bool
+ {
+  $index = $this->questionIndexInSequence($this->orderedQuestionsForSession($session), $question);
+  if ($index === null) {
+   return false;
+  }
+
+  $answeredCount = InterviewAnswer::where('interview_session_id', $session->id)
+   ->whereNull('retry_of_answer_id')
+   ->count();
+
+  return $index <= $answeredCount;
+ }
+
+ private function isPreparedInterviewQuestionSequence($questions, InterviewSession $session): bool
+ {
+  $count = max(1, min(30, (int) ($session->num_questions ?? 1)));
+
+  return $questions->count() === $count + 1
+   && $questions->first()?->source_type === 'real_interview_opening'
+   && $questions->skip(1)->every(fn (Question $question): bool => $question->source_type === 'ai_generated');
+ }
+
  private function questionIndexInSequence($questionSequence, Question $question):?int
  {
  $index = $questionSequence->values()->search(fn (Question $item) => (int) $item->id === (int) $question->id);
@@ -4860,7 +5060,7 @@ return response()->json([
 
  private function normalizedQuestionText(string $questionText): string
  {
- return trim(preg_replace('/[^a-z0-9]+/', ' ', Str::lower($questionText))?? '');
+ return trim(preg_replace('/[^\pL\pN]+/u', ' ', Str::lower($questionText))?? '');
  }
 
  private function fallbackQuestionRecordsForSession(InterviewSession $session, array $selectedQuestionTypes, int $limit): array
@@ -5791,7 +5991,6 @@ return response()->json([
 
  private function saveGeneratedQuestionToAdminBank(array $questionData): void
  {
- try {
  Question::firstOrCreate(
  [
  'category_id' => $questionData['category_id'],
@@ -5803,6 +6002,9 @@ return response()->json([
  'type' => $questionData['type'],
  'status' => $questionData['status']?? 'active',
  'expected_guide' => $questionData['expected_guide']?? null,
+ 'industry' => $questionData['industry']?? null,
+ 'seniority' => $questionData['seniority']?? null,
+ 'exemplar_answer' => $questionData['exemplar_answer']?? null,
  'mapped_skills' => $questionData['mapped_skills']?? null,
  'source_name' => $questionData['source_name']?? null,
  'source_url' => $questionData['source_url']?? null,
@@ -5810,12 +6012,6 @@ return response()->json([
  'ai_provider' => $questionData['ai_provider']?? null,
  ]
  );
- } catch (\Throwable $e) {
- Log::warning('Unable to save AI-generated question to the admin bank.', [
- 'category_id' => $questionData['category_id']?? null,
- 'error' => $e->getMessage(),
- ]);
- }
  }
 
  private function aiGeneratedQuestionSourceMetadata(string $provider): array
@@ -6193,10 +6389,11 @@ return response()->json([
  return $gameLevelId > 0? GameLevel::find($gameLevelId): null;
  }
 
- private function discardActiveInterviewSessions(int $userId): void
+ private function discardActiveInterviewSessions(int $userId,?int $exceptSessionId = null): void
  {
  InterviewSession::where('user_id', $userId)
  ->whereIn('status', ['in_progress', 'processing'])
+ ->when($exceptSessionId !== null, fn ($query) => $query->where('id', '!=', $exceptSessionId))
  ->get()
  ->each(fn (InterviewSession $session) => $this->deleteInterviewSessionData($session));
  }

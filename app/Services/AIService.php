@@ -385,6 +385,7 @@ class AIService
   $requestedCount = max(1, (int) $num);
 
   $prompt = "Generate {question_count} mock interview questions for the user's target position: '$targetPosition'. The difficulty level should be '$difficulty'. The interview focus is '$focus'. ";
+ $prompt.= 'Cover different core duties, skills, decisions, and realistic situations for this position. Do not base the set on previous interview answers or phrase every question as a follow-up. ';
  $jobCategory = app(JobPositionCategoryService::class)->categoryFor($targetPosition);
  if ($jobCategory !== null) {
   $prompt.= "The job category is '{$jobCategory}'. Use it to understand the field, while matching the duties of the exact target position. ";
@@ -419,6 +420,8 @@ class AIService
  $types = implode(', ', $requestedTypes);
  $prompt.= "Only generate questions from these requested question types: {$types}. If one type is selected, every question must be that type; otherwise balance the types across the requested count. ";
  $prompt.= 'Behavioral asks for a real past action and outcome; Situational presents a plausible hypothetical decision; Technical tests job-specific methods, tools, or reasoning; Personal explores motivation, strengths, or work style relevant to the role. Never relabel one type as another. ';
+ } else {
+ $prompt.= 'Balance behavioral, situational, technical, and personal questions across the set while keeping each question specific to the target position. ';
  }
 
  $prompt.= self::assistanceLevelInstruction($assistanceLevel);
@@ -486,6 +489,7 @@ class AIService
  $attemptedProviders = [];
  $providersUsed = [];
  $acceptedQuestions = [];
+ $questionProviders = [];
  $rejectedQuestions = [];
  $questionKey = static function (string $question): string {
   $normalized = preg_replace('/\s+/u', ' ', trim($question))?? trim($question);
@@ -545,12 +549,14 @@ class AIService
       }
       $seenQuestionKeys[$key] = true;
       $acceptedQuestions[] = $question;
+      $questionProviders[] = $currentProvider;
       if (! in_array($currentProvider, $providersUsed, true)) {
        $providersUsed[] = $currentProvider;
       }
       if (count($acceptedQuestions) === $requestedCount) {
        return [
         'questions' => $acceptedQuestions,
+        'question_providers' => $questionProviders,
         'provider' => $currentProvider,
         'attempted_providers' => $attemptedProviders,
         'providers_used' => $providersUsed,
@@ -564,6 +570,7 @@ class AIService
     if (self::externalAiDisabledForTests() && $e instanceof StrayRequestException) {
      return [
        'questions' => $acceptedQuestions,
+       'question_providers' => $questionProviders,
        'provider' => $providersUsed === []? null: end($providersUsed),
        'attempted_providers' => $attemptedProviders,
        'providers_used' => $providersUsed,
@@ -606,6 +613,7 @@ class AIService
 
  return [
   'questions' => $acceptedQuestions,
+  'question_providers' => $questionProviders,
   'provider' => $providersUsed === []? null: end($providersUsed),
   'attempted_providers' => $attemptedProviders,
   'providers_used' => $providersUsed,

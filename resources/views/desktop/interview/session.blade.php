@@ -20,6 +20,7 @@
  ->whereNull('retry_of_answer_id')->pluck('question_id')->map(fn ($id) => (int) $id)->all();
  $allQuestions = \App\Models\Question::where('interview_session_id', $sessionRecord->id)
  ->orderBy('id')
+ ->limit(max(1, (int) ($sessionRecord->current_question_index ?? 0) + 1))
  ->get();
  $excludedLegacyQuestions = $allQuestions->filter(fn ($item) => in_array($item->source_type, ['local_question_fallback', 'local_follow_up_fallback'], true)
      && ! in_array((int) $item->id, $answeredQuestionIds, true));
@@ -452,18 +453,7 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  'source_type' => $question->source_type,
  ])->all();
  $clientSavedStateForUi = is_array($savedStateForUi?? null)? $savedStateForUi: [];
- $allowedQuestionIds = $questions->pluck('id')->map(fn ($id) => (int) $id)->all();
- if (isset($clientSavedStateForUi['questions']) && is_array($clientSavedStateForUi['questions'])) {
- $clientSavedStateForUi['questions'] = collect($clientSavedStateForUi['questions'])
- ->map(fn ($question) => [
- 'id' => (int) ($question['id']?? 0),
- 'question_text' => (string) ($question['question_text']?? ''),
- 'source_type' => $question['source_type']?? null,
- ])
- ->filter(fn ($question) => in_array($question['id'], $allowedQuestionIds, true) && $question['question_text']!== '')
- ->values()
- ->all();
- }
+ $clientSavedStateForUi['questions'] = $clientQuestionsForUi;
  if (isset($clientSavedStateForUi['chatHistory']) && is_array($clientSavedStateForUi['chatHistory'])) {
  $clientSavedStateForUi['chatHistory'] = collect($clientSavedStateForUi['chatHistory'])
  ->reject(fn ($item) => is_array($item) && ($item['role']?? null) === 'interviewer'

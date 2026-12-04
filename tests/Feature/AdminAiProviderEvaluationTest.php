@@ -1009,7 +1009,7 @@ class AdminAiProviderEvaluationTest extends TestCase
  $this->assertSame('groq', app(AiProviderEvaluationService::class)->bestProviderKeyForInterviewTask('feedback_generation'));
  }
 
- public function test_interview_start_defers_ranked_providers_and_real_questions(): void
+ public function test_interview_start_prepares_real_questions_with_the_ranked_provider(): void
  {
  $this->clearProviderEnv();
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
@@ -1026,14 +1026,19 @@ class AdminAiProviderEvaluationTest extends TestCase
  $this->rankedEvaluationRun($openAi, $groq, $cohere);
 
  $generatedOpening = "Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.";
+ $generatedQuestions = array_map(
+  fn (int $index): string => "For the Developer role, how would you investigate software defect scenario {$index}?",
+  range(1, 5)
+ );
  Http::fake([
- 'api.openai.com/*' => Http::response([
- 'choices' => [[
- 'message' => [
- 'content' => $generatedOpening,
- ],
- ]],
- ], 200),
+ 'api.openai.com/*' => function ($request) use ($generatedOpening, $generatedQuestions) {
+  $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+  $content = str_contains($prompt, 'Generate 5 mock interview questions')
+   ? json_encode(['questions' => $generatedQuestions])
+   : $generatedOpening;
+
+  return Http::response(['choices' => [['message' => ['content' => $content]]]], 200);
+ },
  ]);
 
  $this->actingAs($user)
@@ -1055,12 +1060,23 @@ class AdminAiProviderEvaluationTest extends TestCase
  ->orderBy('id')
  ->get();
 
- $this->assertCount(1, $questions);
+ $this->assertCount(6, $questions);
  $this->assertSame('real_interview_opening', $questions->first()->source_type);
  $this->assertSame('Personal', $questions->first()->type);
  $this->assertSame($generatedOpening, $questions->first()->question_text);
  $this->assertStringNotContainsString('karyl', strtolower($questions->first()->question_text));
  $this->assertSame('openai', $questions->first()->ai_provider);
+ $practiceQuestions = $questions->skip(1);
+ $this->assertEqualsCanonicalizing($generatedQuestions, $practiceQuestions->pluck('question_text')->all());
+ $this->assertTrue($practiceQuestions->every(fn (Question $question): bool => $question->source_type === 'ai_generated' && $question->ai_provider === 'openai'));
+ foreach ($practiceQuestions as $question) {
+  $this->assertDatabaseHas('questions', [
+   'interview_session_id' => null,
+   'category_id' => $category->id,
+   'question_text' => $question->question_text,
+   'source_type' => 'ai_generated',
+  ]);
+ }
  Http::assertSent(fn ($request) => str_contains($request->url(), 'api.openai.com'));
  }
 
