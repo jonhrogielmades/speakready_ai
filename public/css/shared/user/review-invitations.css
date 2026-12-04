@@ -1,0 +1,363 @@
+#review-invitations-page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding-bottom: 32px;
+    color: var(--tx);
+}
+
+#review-invitations-page .review-invitations-hero {
+    margin-bottom: 25px;
+}
+
+#review-invitations-page .review-invitations-hero .sr-page-hero-copy {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+#review-invitations-page .review-invitations-hero-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    flex: 0 0 52px;
+    border: 1px solid rgba(59, 130, 246, .2);
+    border-radius: 15px;
+    background: rgba(239, 246, 255, .94);
+    color: #2563eb;
+    font-size: 1.25rem;
+    box-shadow: 0 8px 19px rgba(37, 99, 235, .12);
+}
+
+#review-invitations-page .review-invitations-hero .sr-page-hero-title {
+    margin: 0 0 5px;
+}
+
+#review-invitations-page .review-invitations-heading {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 2px 15px;
+}
+
+#review-invitations-page .review-invitations-eyebrow,
+#review-invitations-page .review-invitations-empty-kicker,
+#review-invitations-page .review-invitation-label {
+    color: var(--pur);
+    font-size: .72rem;
+    font-weight: 800;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+
+#review-invitations-page .review-invitations-heading h2 {
+    margin: 3px 0 0;
+    color: var(--tx);
+    font-size: clamp(1.15rem, 2vw, 1.4rem);
+    font-weight: 800;
+    line-height: 1.3;
+}
+
+#review-invitations-page .review-invitations-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 6px 12px;
+    border: 1px solid var(--bd);
+    border-radius: 999px;
+    background: var(--sf);
+    color: var(--tx2);
+    font-size: .78rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+#review-invitations-page .review-invitations-list {
+    display: grid;
+    gap: 13px;
+}
+
+#review-invitations-page .review-invitation-card,
+#review-invitations-page .review-invitations-empty {
+    border: 1px solid var(--bd);
+    border-radius: 19px;
+    background: var(--sf);
+    box-shadow: 0 12px 30px rgba(15, 23, 42, .06);
+}
+
+#review-invitations-page .review-invitation-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(180px, auto) auto;
+    align-items: center;
+    gap: 22px;
+    padding: 20px 22px;
+    transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+
+#review-invitations-page .review-invitation-card:hover {
+    border-color: rgba(59, 130, 246, .4);
+    box-shadow: 0 16px 36px rgba(37, 99, 235, .1);
+    transform: translateY(-2px);
+}
+
+#review-invitations-page .review-invitation-owner {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+}
+
+#review-invitations-page .review-invitation-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    flex: 0 0 52px;
+    border-radius: 15px;
+    background: linear-gradient(135deg, #2563eb, #06b6d4);
+    color: #fff;
+    font-size: 1.25rem;
+    font-weight: 800;
+}
+
+#review-invitations-page .review-invitation-copy {
+    min-width: 0;
+}
+
+#review-invitations-page .review-invitation-copy h3 {
+    margin: 2px 0 3px;
+    color: var(--tx);
+    font-size: 1.05rem;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+}
+
+#review-invitations-page .review-invitation-copy p {
+    margin: 0;
+    color: var(--tx2);
+    font-size: .83rem;
+    overflow-wrap: anywhere;
+}
+
+#review-invitations-page .review-invitation-details {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+}
+
+#review-invitations-page .review-invitation-role,
+#review-invitations-page .review-invitation-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: .78rem;
+    line-height: 1.4;
+}
+
+#review-invitations-page .review-invitation-role {
+    padding: 5px 10px;
+    border: 1px solid rgba(59, 130, 246, .22);
+    border-radius: 999px;
+    background: rgba(59, 130, 246, .09);
+    color: var(--pur);
+    font-weight: 700;
+}
+
+#review-invitations-page .review-invitation-date {
+    color: var(--tx3);
+}
+
+#review-invitations-page .review-invitation-open {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 43px;
+    padding: 10px 17px;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #2563eb, #0ea5e9);
+    color: #fff !important;
+    font-size: .85rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: box-shadow .2s ease, transform .2s ease;
+}
+
+#review-invitations-page .review-invitation-open:hover {
+    box-shadow: 0 10px 22px rgba(37, 99, 235, .25);
+    transform: translateY(-1px);
+}
+
+#review-invitations-page .review-invitation-open:focus-visible {
+    outline: 3px solid #60a5fa;
+    outline-offset: 3px;
+}
+
+#review-invitations-page .review-invitations-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 340px;
+    padding: 38px 24px;
+    background:
+        radial-gradient(circle at 50% 0, rgba(59, 130, 246, .09), transparent 45%),
+        var(--sf);
+    text-align: center;
+}
+
+#review-invitations-page .review-invitations-empty-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 78px;
+    height: 78px;
+    margin-bottom: 20px;
+    border: 1px solid rgba(59, 130, 246, .2);
+    border-radius: 23px;
+    background: linear-gradient(145deg, rgba(219, 234, 254, .95), rgba(224, 242, 254, .94));
+    color: #2563eb;
+    font-size: 1.9rem;
+    box-shadow: 0 14px 27px rgba(37, 99, 235, .12);
+}
+
+#review-invitations-page .review-invitations-empty-icon span {
+    position: absolute;
+    right: -9px;
+    bottom: -8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 33px;
+    height: 33px;
+    border: 3px solid var(--sf);
+    border-radius: 11px;
+    background: #06b6d4;
+    color: #fff;
+    font-size: .73rem;
+}
+
+#review-invitations-page .review-invitations-empty h3 {
+    margin: 7px 0 9px;
+    color: var(--tx);
+    font-size: clamp(1.18rem, 2vw, 1.5rem);
+    font-weight: 800;
+}
+
+#review-invitations-page .review-invitations-empty p {
+    max-width: 530px;
+    margin: 0;
+    color: var(--tx2);
+    font-size: .89rem;
+    line-height: 1.65;
+}
+
+#review-invitations-page .review-invitations-empty-note {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 9px;
+    max-width: 540px;
+    margin-top: 22px;
+    padding: 10px 14px;
+    border: 1px solid var(--bd);
+    border-radius: 11px;
+    background: var(--bg3);
+    color: var(--tx2);
+    font-size: .78rem;
+    line-height: 1.5;
+    text-align: left;
+}
+
+#review-invitations-page .review-invitations-empty-note i {
+    color: var(--pur);
+    margin-top: 2px;
+}
+
+@media (max-width: 900px) {
+    #review-invitations-page .review-invitation-card {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 13px;
+    }
+
+    #review-invitations-page .review-invitation-details {
+        grid-column: 1;
+        flex-direction: row;
+        align-items: center;
+        flex-wrap: wrap;
+    }
+
+    #review-invitations-page .review-invitation-open {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+    }
+}
+
+@media (max-width: 600px) {
+    #review-invitations-page .review-invitations-hero {
+        margin-bottom: 20px;
+    }
+
+    #review-invitations-page .review-invitations-hero .sr-page-hero-copy {
+        gap: 10px;
+    }
+
+    #review-invitations-page .review-invitations-hero-icon {
+        width: 42px;
+        height: 42px;
+        flex-basis: 42px;
+        border-radius: 12px;
+        font-size: 1.05rem;
+    }
+
+    #review-invitations-page .review-invitations-heading {
+        align-items: flex-start;
+        flex-wrap: wrap;
+        margin-bottom: 13px;
+    }
+
+    #review-invitations-page .review-invitation-card {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 15px;
+        padding: 18px;
+    }
+
+    #review-invitations-page .review-invitation-details {
+        flex-direction: row;
+    }
+
+    #review-invitations-page .review-invitation-open {
+        width: 100%;
+    }
+
+    #review-invitations-page .review-invitations-empty {
+        min-height: 300px;
+        padding: 32px 19px;
+    }
+}
+
+@media (max-width: 540px) {
+    #review-invitations-page .review-invitations-hero .sr-page-hero-inner {
+        padding-right: 14px !important;
+    }
+
+    #review-invitations-page .review-invitations-hero .sr-page-hero-art {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #review-invitations-page .review-invitation-card,
+    #review-invitations-page .review-invitation-open {
+        transition: none;
+    }
+}

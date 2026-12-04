@@ -258,6 +258,54 @@ class InterviewHumanReviewTest extends TestCase
         $this->assertSame('Campus Career Center', $reviewer->fresh()->instructor_affiliation);
     }
 
+    public function test_review_invitation_inbox_renders_empty_and_active_states_on_desktop_and_mobile(): void
+    {
+        $reviewer = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $otherReviewer = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $userAgents = [
+            'desktop' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+            'mobile' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148',
+        ];
+
+        foreach ($userAgents as $layout => $userAgent) {
+            $this->actingAs($reviewer)
+                ->withHeader('User-Agent', $userAgent)
+                ->get(route('interview.human-review.inbox'))
+                ->assertOk()
+                ->assertViewIs($layout.'.user.human-review-inbox')
+                ->assertSee('No active review invitations')
+                ->assertSee('review-invitations-empty');
+        }
+
+        [$owner, $session] = $this->completedAnswer();
+        $invite = InterviewReviewInvite::create([
+            'interview_session_id' => $session->id,
+            'reviewer_user_id' => $reviewer->id,
+            'invited_by_user_id' => $owner->id,
+            'reviewer_role' => 'peer',
+        ]);
+        $otherInvite = InterviewReviewInvite::create([
+            'interview_session_id' => $session->id,
+            'reviewer_user_id' => $otherReviewer->id,
+            'invited_by_user_id' => $owner->id,
+            'reviewer_role' => 'peer',
+        ]);
+
+        foreach ($userAgents as $layout => $userAgent) {
+            $this->actingAs($reviewer)
+                ->withHeader('User-Agent', $userAgent)
+                ->get(route('interview.human-review.inbox'))
+                ->assertOk()
+                ->assertViewIs($layout.'.user.human-review-inbox')
+                ->assertSee($owner->name)
+                ->assertSee('Peer reviewer')
+                ->assertSee('Open review')
+                ->assertSee(route('interview.human-review.invite', $invite), false)
+                ->assertDontSee(route('interview.human-review.invite', $otherInvite), false)
+                ->assertDontSee('No active review invitations');
+        }
+    }
+
     private function completedAnswer(): array
     {
         $owner = User::factory()->create(['is_admin' => false, 'status' => 'active']);
