@@ -2736,3 +2736,69 @@ body.dm #ai-coach-page .coach-voice-transcript-text::placeholder,
         overflow-wrap: normal !important;
     }
 }
+
+/* Compact suggested questions above the mobile composer. */
+#ai-coach-page .coach-prompt-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    margin-bottom: 3px;
+}
+
+#ai-coach-page .coach-prompt-label {
+    color: #64748b;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+#ai-coach-page .coach-prompt-options {
+    display: flex;
+    gap: 7px;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 2px 2px 4px;
+    scrollbar-width: thin;
+    overscroll-behavior-inline: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+#ai-coach-page .coach-prompt-chip {
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 6px 11px;
+    border: 1px solid rgba(37, 99, 235, 0.2);
+    border-radius: 999px;
+    background: rgba(239, 246, 255, 0.85);
+    color: #1d4ed8;
+    font: inherit;
+    font-size: 0.77rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+#ai-coach-page .coach-prompt-chip:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+}
+
+html[data-theme="dark"] body #ai-coach-page .coach-prompt-label,
+:root:not(.lm) body #ai-coach-page .coach-prompt-label,
+body.dm #ai-coach-page .coach-prompt-label {
+    color: #cbd5e1;
+}
+
+html[data-theme="dark"] body #ai-coach-page .coach-prompt-chip,
+:root:not(.lm) body #ai-coach-page .coach-prompt-chip,
+body.dm #ai-coach-page .coach-prompt-chip {
+    border-color: rgba(147, 197, 253, 0.3);
+    background: rgba(30, 58, 95, 0.8);
+    color: #dbeafe;
+}
+
+body.user-mobile-shell.coach-keyboard-open #ai-coach-page .coach-prompt-suggestions {
+    display: none !important;
+}
