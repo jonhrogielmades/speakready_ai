@@ -49,7 +49,7 @@
     <div id="mainTableWrapper" style="background:var(--sf);border:1px solid var(--bd);border-radius:18px;padding:24px;overflow-x:auto;">
         <div class="d-md-none mb-3 pb-2 question-select-all-wrap" style="border-bottom: 1px solid var(--bd);">
             <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="selectAllMobile" onclick="document.getElementById('selectAllQuestions').click();">
+                <input class="form-check-input" type="checkbox" id="selectAllMobile" onclick="toggleAllQuestions(this)">
                 <label class="form-check-label" for="selectAllMobile" style="color:var(--tx3); font-size:0.85rem; font-weight:600;">
                     Select All
                 </label>
@@ -59,7 +59,7 @@
             <thead>
                 <tr>
                     <th style="border-bottom:1px solid var(--bd);color:var(--tx3);font-size:.8rem;font-weight:600;width:40px;">
-                        <input class="form-check-input" type="checkbox" id="selectAllQuestions" onclick="toggleAllQuestions(this)">
+                        <input class="form-check-input" type="checkbox" id="selectAllQuestions" aria-label="Select all visible questions" onclick="toggleAllQuestions(this)">
                     </th>
                     <th style="border-bottom:1px solid var(--bd);color:var(--tx3);font-size:.8rem;font-weight:600">Question</th>
                     <th style="border-bottom:1px solid var(--bd);color:var(--tx3);font-size:.8rem;font-weight:600">Category</th>

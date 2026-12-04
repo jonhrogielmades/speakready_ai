@@ -359,7 +359,10 @@ function filterQuestionBank() {
 }
 
 function toggleAllQuestions(source) {
-    document.querySelectorAll('.question-row:not([style*="display: none"]) .question-checkbox').forEach(checkbox => {
+    document.querySelectorAll('.question-row').forEach(row => {
+        if (row.style.display === 'none') return;
+        const checkbox = row.querySelector('.question-checkbox');
+        if (!checkbox) return;
         checkbox.checked = source.checked;
     });
     toggleBulkDeleteBtn();
@@ -368,12 +371,19 @@ function toggleAllQuestions(source) {
 function toggleBulkDeleteBtn() {
     const checked = document.querySelectorAll('.question-checkbox:checked').length;
     const button = document.getElementById('btnBulkDelete');
-    const selectAll = document.getElementById('selectAllQuestions');
-    const mobileSelect = document.getElementById('selectAllMobile');
+    const visibleCheckboxes = Array.from(document.querySelectorAll('.question-row'))
+        .filter(row => row.style.display !== 'none')
+        .map(row => row.querySelector('.question-checkbox'))
+        .filter(Boolean);
+    const visibleChecked = visibleCheckboxes.filter(checkbox => checkbox.checked).length;
 
     if (button) button.disabled = checked === 0;
-    if (checked === 0 && selectAll) selectAll.checked = false;
-    if (checked === 0 && mobileSelect) mobileSelect.checked = false;
+    ['selectAllQuestions', 'selectAllMobile'].forEach(id => {
+        const selectAll = document.getElementById(id);
+        if (!selectAll) return;
+        selectAll.checked = visibleCheckboxes.length > 0 && visibleChecked === visibleCheckboxes.length;
+        selectAll.indeterminate = visibleChecked > 0 && visibleChecked < visibleCheckboxes.length;
+    });
 }
 
 function submitBulkDelete() {
