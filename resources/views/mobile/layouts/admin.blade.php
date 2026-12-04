@@ -3187,6 +3187,7 @@
                <div class="mob-profile-section-title">Interview Monitoring</div>
                <div class="mob-profile-grid">
                   <a href="{{ route('admin.sessions.archive') }}" data-mobile-more-link="archive" class="mob-profile-link profile-nav-slate {{ request()->routeIs('admin.sessions.archive') ? 'active' : '' }}"><i class="fa-solid fa-box-archive"></i><span>Archive</span></a>
+                  <a href="{{ route('admin.cohorts.index') }}" data-mobile-more-link="cohorts" class="mob-profile-link profile-nav-indigo {{ request()->routeIs('admin.cohorts.*') ? 'active' : '' }}"><i class="fa-solid fa-graduation-cap"></i><span>Cohort Assessments</span></a>
                </div>
 
                <div class="mob-profile-section-title">Communications</div>

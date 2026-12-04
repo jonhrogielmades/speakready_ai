@@ -3,7 +3,7 @@
 
 @push('styles')
 <link rel="stylesheet" href="{{ asset('css/desktop/user/coach.css?v=2') }}" data-page-style="user-coach">
-<link rel="stylesheet" href="{{ asset('css/desktop/user/coach-2.css?v=28') }}" data-page-style="user-coach-2">
+<link rel="stylesheet" href="{{ asset('css/desktop/user/coach-2.css?v=29') }}" data-page-style="user-coach-2">
 @endpush
 
 @section('content')
@@ -133,6 +133,7 @@
                     </div>
                     <textarea class="coach-voice-transcript-text" id="coachVoiceTranscript" rows="3" placeholder="Voice transcription will appear here..." oninput="handleCoachTranscriptInput(this)"></textarea>
                 </div>
+                @include('shared.user.coach-suggested-prompts')
                 <div class="chat-input-wrapper">
                     <input class="chat-file-input" id="coachFiles" type="file" multiple accept="{{ $coachAllowedAccept }}">
                     <button class="chat-attachment-btn" type="button" id="coachAttachBtn" aria-label="Add attachment" title="Add resume, certificate, PDF, DOCX, or image" onclick="document.getElementById('coachFiles').click()">
@@ -279,6 +280,22 @@
 
             input.value = String(text || '');
             resizeCoachTextarea(input);
+        }
+
+        function useCoachSuggestedPrompt(button) {
+            const input = document.getElementById('chatMsg');
+            if (!input) return;
+            if (coachVoiceActive || coachVoiceServerTranscribing) {
+                showCoachFeedback('Finish your voice prompt before choosing a suggestion.', 'info');
+                return;
+            }
+
+            const prompt = button.textContent.trim();
+            const draft = input.value.trimEnd();
+            input.value = draft ? `${draft}\n${prompt}` : prompt;
+            handleCoachMessageInput(input);
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
         }
 
         function setCoachVoiceServerTranscribing(isTranscribing) {

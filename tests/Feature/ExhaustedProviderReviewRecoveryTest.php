@@ -67,6 +67,8 @@ class ExhaustedProviderReviewRecoveryTest extends TestCase
     public function test_first_generic_full_review_failure_queues_missing_answers_before_queue_retries(): void
     {
         [$session, $answerIds] = $this->completedInterviewWithTwoAnswers();
+        DB::table('interview_sessions')->where('id', $session->id)
+            ->update(['updated_at' => now()->subMinutes(4)]);
         $this->mock(DetailedFeedbackReviewService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('shouldRefreshWithProvider')->twice()->andReturn(true);
             $mock->shouldReceive('refreshWithProvidersIfNeeded')->once()
@@ -144,7 +146,6 @@ class ExhaustedProviderReviewRecoveryTest extends TestCase
             $mock->shouldReceive('progressForSession')->once()->andReturn([
                 'total' => 2, 'verified' => 0, 'pending' => 0, 'processing' => 2, 'failed' => 0,
             ]);
-            $mock->shouldReceive('hasPendingPreparationsForSession')->once()->andReturn(true);
             $mock->shouldReceive('preparedReviewsForSession')->twice()->andReturn(null);
             $mock->shouldReceive('missingAnswerIdsForSession')->once()->andReturn($answerIds);
             $mock->shouldReceive('originalAnswers')->once()->andReturn($answers);

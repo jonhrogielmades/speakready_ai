@@ -4,6 +4,32 @@ namespace App\Services;
 
 final class TranscriptService
 {
+    /**
+     * Written variants of audible filler sounds and common discourse markers.
+     * This is a deterministic transcript lexicon, not an audio classifier.
+     * Whole-token boundaries prevent matches inside words such as "human".
+     */
+    private const FILLER_VARIANT_PATTERN = '/(?<![\pL\pN])(?:you\s+know|ya\s+know|y[\'\x{2019}]know|i\s+mean|sort\s+of|sorta|kind\s+of|kinda|u+m+|u+h+m*|e+r+m*|h+m+|m+m+|like|actually|basically|literally)(?![\pL\pN])/iu';
+
+    /**
+     * A small pronunciation-to-spelling lexicon for common ASR renderings.
+     * Only text variants are matched. No phonemes or raw audio are analyzed.
+     */
+    private const FILLER_PRONUNCIATION_LEXICON = [
+        'um' => ['um', 'umm', 'ummm', 'uhm', 'uhmm', 'uhmmm'],
+        'uh' => ['uh', 'uhh', 'uhhh'],
+        'erm' => ['er', 'err', 'erm', 'errm'],
+        'hmm' => ['hm', 'hmm', 'mmm'],
+        'you know' => ['you know', 'ya know', "y'know", "y\u{2019}know"],
+        'i mean' => ['i mean'],
+        'sort of' => ['sort of', 'sorta'],
+        'kind of' => ['kind of', 'kinda'],
+        'like' => ['like'],
+        'actually' => ['actually'],
+        'basically' => ['basically'],
+        'literally' => ['literally'],
+    ];
+
     private const WORD_CORRECTIONS = [
         'i' => 'I',
         'im' => "I'm",
@@ -174,7 +200,7 @@ final class TranscriptService
     public static function fillerWordBreakdown(?string $transcript): array
     {
         preg_match_all(
-            '/\b(?:you\s+know|i\s+mean|sort\s+of|kind\s+of|um+|uh+|erm+|hmm+|like|actually|basically|literally)\b/iu',
+            self::FILLER_VARIANT_PATTERN,
             (string) $transcript,
             $matches
         );
@@ -201,11 +227,20 @@ final class TranscriptService
             : strtolower(trim((string) $word));
         $normalized = preg_replace('/\s+/u', ' ', $normalized) ?? $normalized;
 
+        foreach (self::FILLER_PRONUNCIATION_LEXICON as $canonical => $variants) {
+            if (in_array($normalized, $variants, true)) {
+                return $canonical;
+            }
+        }
+
         return match (true) {
-            preg_match('/^um+$/u', $normalized) === 1 => 'um',
-            preg_match('/^uh+$/u', $normalized) === 1 => 'uh',
-            preg_match('/^erm+$/u', $normalized) === 1 => 'erm',
-            preg_match('/^hmm+$/u', $normalized) === 1 => 'hmm',
+            preg_match('/^u+m+$/u', $normalized) === 1 => 'um',
+            preg_match('/^u+h+m*$/u', $normalized) === 1 => str_contains($normalized, 'm') ? 'um' : 'uh',
+            preg_match('/^e+r+m*$/u', $normalized) === 1 => 'erm',
+            preg_match('/^(?:h+m+|m+m+)$/u', $normalized) === 1 => 'hmm',
+            in_array($normalized, ['ya know', "y'know", "y\u{2019}know"], true) => 'you know',
+            $normalized === 'sorta' => 'sort of',
+            $normalized === 'kinda' => 'kind of',
             in_array($normalized, [
                 'you know', 'i mean', 'sort of', 'kind of', 'like', 'actually', 'basically', 'literally',
             ], true) => $normalized,

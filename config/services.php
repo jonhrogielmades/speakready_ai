@@ -102,8 +102,8 @@ return [
  'openai' => [
  'api_key' => env('OPENAI_API_KEY'),
  'api_endpoint' => env('OPENAI_API_URL', 'https://api.openai.com/v1'),
- 'model' => env('OPENAI_MODEL', 'gpt-6-astra'),
- 'feedback_model' => env('OPENAI_FEEDBACK_MODEL', env('OPENAI_MODEL', 'gpt-6-astra')),
+ 'model' => env('OPENAI_MODEL', 'gpt-6-luna'),
+ 'feedback_model' => env('OPENAI_FEEDBACK_MODEL', env('OPENAI_MODEL', 'gpt-6-luna')),
  'json_mode_fallback' => env('OPENAI_JSON_MODE_FALLBACK', true),
  'tts_enabled' => env('AI_TTS_ENABLED', false),
  'tts_model' => env('OPENAI_TTS_MODEL', 'gpt-4o-mini-tts'),
@@ -112,7 +112,7 @@ return [
  'tts_timeout' => env('AI_TTS_TIMEOUT', 30),
  'transcription_model' => env('OPENAI_TRANSCRIPTION_MODEL', 'gpt-transcribe'),
  'transcription_timeout' => env('AI_TRANSCRIPTION_TIMEOUT', 90),
- 'reasoning_effort' => env('OPENAI_REASONING_EFFORT', 'high'),
+ 'reasoning_effort' => env('OPENAI_REASONING_EFFORT', 'low'),
  ],
 
  'gemini' => [
@@ -205,6 +205,12 @@ return [
  'auto_train_epochs' => env('LOCAL_FEEDBACK_MODEL_AUTO_TRAIN_EPOCHS', 80),
  ],
 
+ 'readiness_models' => [
+ 'python' => env('READINESS_MODELS_PYTHON', env('LOCAL_SPEECH_PYTHON', 'python')),
+ 'script' => env('READINESS_MODELS_SCRIPT', 'scripts/train_readiness_models.py'),
+ 'timeout' => env('READINESS_MODELS_TIMEOUT', 600),
+ ],
+
  'ai_feedback_review' => [
  'provider_priority' => env('AI_DETAILED_REVIEW_PROVIDER_PRIORITY', env('AI_FEEDBACK_PROVIDER_PRIORITY', 'openai,gemini,groq,cohere')),
  'max_providers' => env('AI_DETAILED_REVIEW_MAX_PROVIDERS', 0),
@@ -252,7 +258,7 @@ return [
  ],
 
  'ai_chat' => [
- 'temperature' => env('AI_CHAT_TEMPERATURE', 0.1),
+ 'temperature' => 0.0,
  'max_tokens' => env('AI_CHAT_MAX_TOKENS', 1000),
  ],
 

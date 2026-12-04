@@ -7,11 +7,11 @@
                <div class="text-center mt-3 pt-3">
                   <div class="afu" style="animation-delay:.05s">
                       <span class="hbadge">
-                   AI-Powered Job Interview Practice | Real-Time Feedback | Role-Fit Coaching
+                   Structured Mock Interviews | Audio Feedback | Measured Delivery
                       </span>
                   </div>
                   <h1 class="h1 afu" style="animation-delay:.12s">Practice Smarter.<br><span class="gt">Interview Better.</span></h1>
-                  <p class="mx-auto afu" style="max-width:580px;font-size:clamp(.95rem,1.8vw,1.2rem);color:var(--tx2);margin-bottom:36px;animation-delay:.2s">SpeakReady AI focuses on job interview preparation with realistic mock interviews, personalized feedback, and role-fit coaching for your target position.</p>
+                  <p class="mx-auto afu" style="max-width:580px;font-size:clamp(.95rem,1.8vw,1.2rem);color:var(--tx2);margin-bottom:36px;animation-delay:.2s">SpeakReady AI is a structured digital mock interview and audio feedback environment. Practice role-focused questions, review your answers, and use measured speaking signals to guide your next attempt.</p>
                   <div class="d-flex align-items-center justify-content-center gap-3 flex-wrap afu" style="animation-delay:.28s">
                      <a href="{{ route('register', sr_layout_query()) }}" class="bgrd btn px-4 py-3 fs-6">Start Practicing</a>
                      <button type="button" class="boc btn px-4 py-3 fs-6" id="heroInstallBtn"><i class="fa-solid fa-download me-2" style="color:var(--pur)"></i>Install App</button>

@@ -75,7 +75,7 @@
             <span style="color:var(--tx3);font-size:.88rem;">Overall Review · Provider response validated against your saved answers</span>
         </div>
         <div class="review-overall-score" style="--review-score-color: {{ $scoreColor }};">
-            <strong>{{ $score === null ? 'Pending' : $score.'%' }}</strong>
+            <strong>{{ $score === null ? 'Not scored' : $score.'%' }}</strong>
             <span>{{ $sessionRecord->score?->readiness_band ?: 'Overall score' }}</span>
         </div>
     </div>

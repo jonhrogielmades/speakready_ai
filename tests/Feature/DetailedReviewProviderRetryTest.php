@@ -66,6 +66,27 @@ class DetailedReviewProviderRetryTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_owner_can_retry_a_stale_processing_review_with_a_new_claim_token(): void
+    {
+        $user = $this->user();
+        $session = $this->reviewSession($user, [
+            'feedback_status' => 'processing',
+            'feedback_started_at' => now()->subMinutes(6),
+            'feedback_processing_token' => 'abandoned-worker-token',
+        ]);
+        $this->providerAvailable(true);
+
+        $this->actingAs($user)->post(route('user.review.refresh', $session->id))
+            ->assertRedirect(route('user.review', $session->id));
+
+        $saved = $session->fresh();
+        $this->assertSame('pending', $saved->feedback_status);
+        $this->assertNull($saved->feedback_started_at);
+        $this->assertNotSame('abandoned-worker-token', $saved->feedback_processing_token);
+        Queue::assertPushed(GenerateInterviewFeedback::class, 1);
+        Http::assertNothingSent();
+    }
+
     public function test_another_users_session_is_private_and_cannot_be_retried(): void
     {
         $owner = $this->user();

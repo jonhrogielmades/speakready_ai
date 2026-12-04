@@ -21,16 +21,19 @@ use App\Models\Setting;
 use App\Models\UserOnboardingProgress;
 use App\Services\AIService;
 use App\Services\AiProviderEvaluationService;
+use App\Services\AudioAcousticAnalysisService;
 use App\Services\AudioDurationService;
 use App\Services\ChallengePositionService;
 use App\Services\CareerRoleSuggestionService;
 use App\Services\DetailedFeedbackReviewService;
 use App\Services\EvidenceBasedCoachingService;
 use App\Services\InterviewConversationService;
+use App\Services\InterviewCvParser;
 use App\Services\InterviewQuestionAlignmentService;
 use App\Services\JobPositionCategoryService;
 use App\Services\LearningGameCertificateService;
 use App\Services\LocalSpeechAssessmentService;
+use App\Services\PendingVoiceRecordingService;
 use App\Services\QuestionDatasetProvider;
 use App\Services\QuestionIntentService;
 use App\Services\TranscriptService;
@@ -138,8 +141,10 @@ class InterviewController extends Controller
  'difficulty' => ['required', Rule::in(['easy', 'medium', 'hard'])],
  'target_position' => 'required|string|max:255',
  'job_category' => 'nullable|string|max:100',
+ 'question_seniority' => ['nullable', Rule::in(['all', 'entry', 'mid', 'senior'])],
  'custom_position' => 'nullable|string|max:255',
  'resume_text' => 'nullable|string|max:20000',
+  'resume_file' => ['nullable', 'file', 'mimes:pdf,docx,txt', 'max:5120'],
  'job_description' => 'nullable|string|max:20000',
  'num_questions' => ['nullable', 'integer', Rule::in([1, 3, 5, 10, 15, 20, 25, 30])],
  'coach_focus_mode' => 'nullable|string|max:80',
@@ -159,6 +164,11 @@ class InterviewController extends Controller
  'reduced_distraction' => 'nullable|boolean',
  'simplified_questions' => 'nullable|boolean',
  ]);
+
+  if ($request->hasFile('resume_file')) {
+   $validated['resume_text'] = app(InterviewCvParser::class)->parse($request->file('resume_file'));
+  }
+  unset($validated['resume_file']);
 
  $validated['response_mode'] = $this->normalizeResponseMode($validated['response_mode']?? 'voice');
  $questionOptions = collect([1, 3, 5, 10, 15, 20, 25, 30]);
@@ -294,6 +304,7 @@ class InterviewController extends Controller
  'difficulty' => $validated['difficulty'],
  'target_position' => $position,
  'job_category' => $jobCategory,
+ 'question_seniority' => $validated['question_seniority']?? 'all',
  'resume_text' => $validated['resume_text']?? null,
  'job_description' => $validated['job_description']?? null,
  'num_questions' => $validated['num_questions'],
@@ -322,12 +333,13 @@ class InterviewController extends Controller
  }
  $openingSession = new InterviewSession($sessionAttributes);
  $openingSession->setRelation('category', $category);
+ $questionDataset = $this->datasetForSession($openingSession);
  try {
   $openingIntro = AIService::generateInterviewOpeningIntro(
    $openingSession,
    $openingProvider,
    $this->currentLanguageConfig(),
-   $this->datasetForSession($openingSession)
+   $questionDataset
   );
  } catch (InterviewFollowUpProviderFailureException $error) {
   return back()->withErrors(['ai_provider' => $error->getMessage()])->withInput();
@@ -338,26 +350,74 @@ class InterviewController extends Controller
   return back()->withErrors(['ai_provider' => 'The AI interviewer could not prepare the interview opening. Please try again.'])->withInput();
  }
 
- $this->discardActiveInterviewSessions(Auth::id());
- $session = InterviewSession::create($sessionAttributes);
-
- $this->createInterviewQuestion(
- $session,
- $category,
- $openingIntroText,
- $validated['difficulty'],
- ['Personal'],
- 0,
- [
- 'question_type' => 'Personal',
- 'expected_guide' => 'Give a concise overview of who you are, your relevant background or experience, and how it connects to the role or opportunity. Share only interview-appropriate personal details.',
- 'mapped_skills' => ['self_introduction', 'communication_clarity', 'professional_presence'],
- 'source_name' => 'AI-generated interview opening',
- 'source_url' => null,
- 'source_type' => 'real_interview_opening',
- 'ai_provider' => $openingIntroProvider,
- ]
+ $preparedQuestions = $this->prepareInterviewQuestionSet(
+  $openingSession,
+  $openingProvider,
+  $questionDataset,
+  $openingIntroText
  );
+ if (count($preparedQuestions) !== $requestedQuestionCount) {
+  return back()->withErrors([
+   'ai_provider' => "The AI providers could not prepare all {$requestedQuestionCount} role-specific questions. Please try again.",
+  ])->withInput();
+ }
+
+ try {
+  $session = DB::transaction(function () use ($sessionAttributes, $category, $openingIntroText, $openingIntroProvider, $validated, $preparedQuestions, $questionTypes) {
+   $session = InterviewSession::create($sessionAttributes);
+   $openingQuestion = $this->createInterviewQuestion(
+    $session,
+    $category,
+    $openingIntroText,
+    $validated['difficulty'],
+    ['Personal'],
+    0,
+    [
+     'question_type' => 'Personal',
+     'expected_guide' => 'Give a concise overview of who you are, your relevant background or experience, and how it connects to the role or opportunity. Share only interview-appropriate personal details.',
+     'mapped_skills' => ['self_introduction', 'communication_clarity', 'professional_presence'],
+     'source_name' => 'AI-generated interview opening',
+     'source_url' => null,
+     'source_type' => 'real_interview_opening',
+     'ai_provider' => $openingIntroProvider,
+    ]
+   );
+   if (! $openingQuestion) {
+    throw new \RuntimeException('The AI interview opening could not be saved.');
+   }
+
+   foreach ($preparedQuestions as $index => $preparedQuestion) {
+    $metadata = $this->aiGeneratedQuestionSourceMetadata($preparedQuestion['provider']);
+    if ($preparedQuestion['type'] !== null) {
+     $metadata['question_type'] = $preparedQuestion['type'];
+    }
+    $question = $this->createInterviewQuestion(
+     $session,
+     $category,
+     $preparedQuestion['text'],
+     $validated['difficulty'],
+     $questionTypes,
+     $index + 1,
+     $metadata,
+     true
+    );
+    if (! $question) {
+     throw new \RuntimeException('An AI interview question could not be saved.');
+    }
+   }
+
+   return $session;
+  }, 3);
+ } catch (\Throwable $error) {
+  Log::error('AI interview question set could not be saved.', [
+   'user_id' => Auth::id(),
+   'error_type' => $error::class,
+  ]);
+
+  return back()->withErrors(['ai_provider' => 'The AI interview questions could not be saved. Please try again.'])->withInput();
+ }
+
+ $this->discardActiveInterviewSessions(Auth::id(), $session->id);
 
  session()->forget([
  'game_level_id',
@@ -395,6 +455,10 @@ class InterviewController extends Controller
  {
  $this->ensureInterviewRuntimeSchema();
 
+  if ($error = $this->restoreReferencedVoiceRecording($request)) {
+   return $error;
+  }
+
  $validated = $request->validate([
  'session_id' => 'nullable|exists:interview_sessions,id',
  'question_id' => 'required|exists:questions,id',
@@ -412,6 +476,7 @@ class InterviewController extends Controller
  'wpm' => 'nullable|integer|min:0|max:400',
  'voice_duration' => 'nullable|integer|min:0|max:7200',
  'voice_audio' => $this->voiceRecordingUploadRules(),
+  'voice_recording_reference' => 'nullable|string|max:4096',
  'voice_recording_duration_seconds' => 'nullable|integer|min:0|max:7200',
  'voice_recording_transcription_status' => 'nullable|string|max:40',
  'voice_transcription_proof' => 'nullable|string|max:4096',
@@ -432,6 +497,9 @@ class InterviewController extends Controller
  $question = $this->questionForSession($validated['question_id'], $session);
  if (! $question) {
  return response()->json(['error' => 'Question does not belong to this interview session.'], 403);
+ }
+ if ($this->hasPreparedInterviewQuestionSet($session) && ! $this->canSubmitPreparedInterviewQuestion($session, $question)) {
+  return response()->json(['error' => 'Answer the current interview question before moving ahead.'], 409);
  }
 
  $validated['response_mode'] = $this->normalizeResponseMode($session->response_mode?? 'text');
@@ -498,10 +566,18 @@ class InterviewController extends Controller
  return false;
  }
 
+ $currentQuestionIndex = $this->hasPreparedInterviewQuestionSet($lockedSession)
+  ? min(
+   (int) $lockedSession->num_questions,
+   InterviewAnswer::where('interview_session_id', $lockedSession->id)
+    ->whereNull('retry_of_answer_id')
+    ->count()
+  )
+  : ($validated['current_question_index']?? $lockedSession->current_question_index);
  $lockedSession->forceFill([
  'notes' => $validated['notes']?? $lockedSession->notes,
  'duration_seconds' => $validated['duration_seconds']?? $lockedSession->duration_seconds,
- 'current_question_index' => $validated['current_question_index']?? $lockedSession->current_question_index,
+ 'current_question_index' => $currentQuestionIndex,
  'session_state' => $validated['session_state']?? $lockedSession->session_state,
  ])->save();
 
@@ -579,6 +655,10 @@ class InterviewController extends Controller
  {
  $this->ensureInterviewRuntimeSchema();
 
+  if ($error = $this->restoreReferencedVoiceRecording($request)) {
+   return $error;
+  }
+
  $validated = $request->validate([
  'session_id' => 'nullable|exists:interview_sessions,id',
  'answer_text' => 'nullable|string|max:20000',
@@ -598,6 +678,7 @@ class InterviewController extends Controller
  'wpm' => 'nullable|integer|min:0|max:400',
  'voice_duration' => 'nullable|integer|min:0|max:7200',
  'voice_audio' => $this->voiceRecordingUploadRules(),
+  'voice_recording_reference' => 'nullable|string|max:4096',
  'voice_recording_duration_seconds' => 'nullable|integer|min:0|max:7200',
  'voice_recording_transcription_status' => 'nullable|string|max:40',
  'voice_transcription_proof' => 'nullable|string|max:4096',
@@ -620,7 +701,8 @@ class InterviewController extends Controller
  if (! $question) {
  return response()->json(['error' => 'Question does not belong to this interview session.'], 403);
  }
- if (! $followUpEnabled) {
+ $preparedQuestionSet = $this->hasPreparedInterviewQuestionSet($session);
+ if (! $followUpEnabled && ! $preparedQuestionSet) {
  return response()->json([
  'success' => false,
  'error_code' => 'ai_interview_follow_up_disabled',
@@ -648,6 +730,11 @@ class InterviewController extends Controller
  $session->refresh();
  if ($session->status !== 'in_progress') {
  return response()->json(['error' => 'Interview session is no longer active.'], 409);
+ }
+ if ($preparedQuestionSet) {
+  if (! $this->canSubmitPreparedInterviewQuestion($session, $question)) {
+   return response()->json(['error' => 'Answer the current interview question before moving ahead.'], 409);
+  }
  }
 
  $resumeSavedAnswer = (bool) ($validated['resume_saved_answer']?? false);
@@ -704,6 +791,15 @@ class InterviewController extends Controller
 
  $existingNextQuestion = $this->nextQuestionInSequence($questionSequence, $currentQuestionIndex, $targetQuestionCount);
  if ($existingNextQuestion) {
+ if ($this->isPreparedInterviewQuestionSequence($questionSequence, $session)) {
+  $revealedIndex = InterviewAnswer::where('interview_session_id', $session->id)
+   ->whereNull('retry_of_answer_id')
+   ->count();
+  $session->forceFill(['current_question_index' => min($targetQuestionCount - 1, $revealedIndex)])->save();
+
+  return $this->nextQuestionResponse($existingNextQuestion);
+ }
+
  $nextQuestionAlreadyAnswered = InterviewAnswer::where('interview_session_id', $session->id)
  ->where('question_id', $existingNextQuestion->id)
  ->whereNull('retry_of_answer_id')
@@ -1243,6 +1339,7 @@ return response()->json([
 
  $cleanTranscript = TranscriptService::clean($transcript);
  $transcriptionProof = null;
+  $recordingReference = null;
  if ($isFinalRecording && $cleanTranscript!== '') {
  try {
  $transcriptionProof = app(VoiceTranscriptionProofService::class)->issue(
@@ -1261,6 +1358,19 @@ return response()->json([
  ]);
  }
  }
+  if ($isFinalRecording && $cleanTranscript !== '') {
+  try {
+  $recordingReference = app(PendingVoiceRecordingService::class)->store(
+   $validated['audio'], (int) Auth::id(), (int) $session->id, (int) $question->id
+  );
+  } catch (\Throwable $error) {
+  Log::warning('Final voice recording could not be cached for answer submission.', [
+   'session_id' => $session->id,
+   'question_id' => $question->id,
+   'error_type' => $error::class,
+  ]);
+  }
+  }
 
  return response()->json(array_filter([
  'transcript' => $cleanTranscript,
@@ -1268,6 +1378,7 @@ return response()->json([
  'transcription_status' => $transcriptionStatus?: 'transcribed',
  'pronunciation_analysis' => $speechAssessment,
  'transcription_proof' => $transcriptionProof,
+  'recording_reference' => $recordingReference,
  'transcription_verified' => $transcriptionProof!== null,
  ], static fn ($value) => $value!== null));
  }
@@ -2668,7 +2779,41 @@ return response()->json([
  return $persistedAnswer;
  }
 
- private function voiceRecordingUploadRules(): array
+  private function restoreReferencedVoiceRecording(Request $request): ?\Illuminate\Http\JsonResponse
+  {
+  // Inspect the raw file bag so Laravel does not cache allFiles() before the restored upload is added.
+  if ($request->files->has('voice_audio') || ! $request->request->has('voice_recording_reference')) {
+   return null;
+  }
+
+  $reference = $request->input('voice_recording_reference');
+  if ($reference === null || $reference === '') {
+   return null;
+  }
+
+  try {
+   if (! is_string($reference) || strlen($reference) > 4096) {
+    throw new \InvalidArgumentException('Invalid recording reference.');
+   }
+
+   $sessionId = (int) ($request->input('session_id') ?: session('active_interview_id'));
+   $questionId = (int) $request->input('question_id');
+   $audio = app(PendingVoiceRecordingService::class)->resolve(
+    $reference, (int) Auth::id(), $sessionId, $questionId
+   );
+   $request->files->set('voice_audio', $audio);
+  } catch (\Throwable) {
+   return response()->json([
+    'success' => false,
+    'error_code' => 'recording_reference_invalid',
+    'error' => 'The saved recording expired. Please retry with your recording.',
+   ], 422);
+  }
+
+  return null;
+  }
+
+  private function voiceRecordingUploadRules(): array
  {
  return [
  'nullable',
@@ -2755,6 +2900,20 @@ return response()->json([
  if ($serverDuration!== null) {
  $validated['voice_duration'] = $serverDuration;
  $validated['_voice_duration_verified'] = true;
+ }
+ try {
+ $validated['_acoustic_analysis'] = app(AudioAcousticAnalysisService::class)->analyze($upload, $serverDuration);
+ } catch (\Throwable $error) {
+ $this->logAnswerAnalysisFallback('local_acoustic_analysis', $error, $session, $question);
+ $validated['_acoustic_analysis'] = ['status' => 'not_measured'];
+ }
+ if ($serverDuration === null && ($validated['_acoustic_analysis']['status']?? null) === 'measured') {
+ $decodedSeconds = (float) ($validated['_acoustic_analysis']['analyzed_seconds']?? 0);
+ if ($decodedSeconds >= 0.3) {
+ $serverDuration = max(1, min(7200, (int) round($decodedSeconds)));
+ $validated['voice_duration'] = $serverDuration;
+ $validated['_voice_duration_verified'] = true;
+ }
  }
 
  $submittedTranscript = $this->cleanTranscribedAnswer($validated['speech_transcript']?? '');
@@ -2891,10 +3050,23 @@ return response()->json([
 
  $responseMode = $this->isVoiceResponseMode($answer->response_mode?? $session->response_mode?? 'voice')? $this->normalizeResponseMode($answer->response_mode?? $session->response_mode?? 'voice'): 'voice';
  $duration = app(AudioDurationService::class)->seconds($upload);
+ try {
+ $acousticAnalysis = app(AudioAcousticAnalysisService::class)->analyze($upload, $duration);
+ } catch (\Throwable $error) {
+ $this->logAnswerAnalysisFallback('stored_local_acoustic_analysis', $error, $session, $answer->question);
+ $acousticAnalysis = ['status' => 'not_measured'];
+ }
+ if ($duration === null && ($acousticAnalysis['status']?? null) === 'measured') {
+ $decodedSeconds = (float) ($acousticAnalysis['analyzed_seconds']?? 0);
+ if ($decodedSeconds >= 0.3) {
+ $duration = max(1, min(7200, (int) round($decodedSeconds)));
+ }
+ }
  $deliveryMetrics = $this->deliveryMetricsFrom([
  'response_mode' => $responseMode,
  'voice_duration' => $duration?? 0,
  '_voice_duration_verified' => $duration!== null,
+ '_acoustic_analysis' => $acousticAnalysis,
  'pause_count' => 0,
  ], $transcript);
  $pronunciationAnalysis = app(LocalSpeechAssessmentService::class)
@@ -2904,6 +3076,7 @@ return response()->json([
  'response_mode' => $responseMode,
  'is_skipped' => (bool) ($answer->is_skipped?? false),
  'elapsed_seconds' => $this->clampInt($answer->elapsed_seconds?? 0, 0, 7200),
+ 'acoustic_analysis' => $acousticAnalysis,
  'pronunciation_analysis' => $pronunciationAnalysis,
  'pronunciation_score' => $pronunciationScore,
  ]);
@@ -3241,6 +3414,7 @@ return response()->json([
  'response_mode' => $responseMode,
  'is_skipped' => filter_var($validated['is_skipped']?? false, FILTER_VALIDATE_BOOLEAN),
  'elapsed_seconds' => $this->clampInt($validated['elapsed_seconds']?? 0, 0, 7200),
+ 'acoustic_analysis' => is_array($validated['_acoustic_analysis']?? null)? $validated['_acoustic_analysis']: null,
  'pronunciation_analysis' => $pronunciationAnalysis,
  'pronunciation_score' => $pronunciationScore,
  ]);
@@ -4043,9 +4217,9 @@ return response()->json([
  $hasMeasuredDuration = $hasVoiceTranscript && $voiceDuration > 0;
  $wpm = $hasMeasuredDuration? $this->clampInt(round(($wordCount / $voiceDuration) * 60), 0, 400): 0;
  $fillerWords = $hasVoiceTranscript? $this->clampInt(TranscriptService::countFillerWords($deliveryTranscript), 0, 500): 0;
- // Pauses require an audio-side detector. Browser counts are useful live hints,
- // but are not persisted as verified delivery evidence.
- $pauseCount = 0;
+ $acoustic = is_array($input['_acoustic_analysis']?? null)? $input['_acoustic_analysis']: [];
+ $pauseCount = $isVoiceMode && ($acoustic['status']?? null) === 'measured'
+ ? $this->clampInt($acoustic['pause_count']?? 0, 0, 500): 0;
 
  return [
  'wpm' => $wpm,
@@ -4073,6 +4247,7 @@ return response()->json([
  'wpm' => $answer->wpm?? 0,
  'filler_words_count' => $answer->filler_words_count?? 0,
  'pause_count' => $answer->pause_count?? 0,
+ 'acoustic_analysis' => data_get($answer->observation_data, 'delivery.acoustic'),
  'delivery_transcript' => $answer->delivery_transcript,
  'pronunciation_analysis' => $answer->pronunciation_analysis,
  'pronunciation_score' => $answer->pronunciation_score,
@@ -4346,6 +4521,9 @@ return response()->json([
  'type' => $questionType,
  'status' => 'active',
  'expected_guide' => filled($sourceMetadata['expected_guide']?? null)? $sourceMetadata['expected_guide']: $defaultCoaching['expected_guide'],
+ 'industry' => $sourceMetadata['industry']?? $session->job_category,
+ 'seniority' => $sourceMetadata['seniority']?? $session->question_seniority,
+ 'exemplar_answer' => $sourceMetadata['exemplar_answer']?? null,
  'mapped_skills' =>! empty($sourceMetadata['mapped_skills']?? [])? $sourceMetadata['mapped_skills']: $defaultCoaching['mapped_skills'],
  'source_name' => $sourceMetadata['source_name']?? null,
  'source_url' => $sourceMetadata['source_url']?? null,
@@ -4362,6 +4540,104 @@ return response()->json([
  }
 
  return $sessionQuestion;
+ }
+
+ /**
+  * Prepare the whole role-based sequence before a session is opened. A short,
+  * repeated, or mismatched provider result never becomes a local question.
+  *
+  * @return array<int, array{text: string, provider: string, type: ?string}>
+  */
+ private function prepareInterviewQuestionSet(InterviewSession $session, string $requestedProvider, ?array $dataset, string $openingText): array
+ {
+  $count = max(1, min(30, (int) $session->num_questions));
+  $position = trim((string) $session->target_position);
+  $selectedTypes = $this->decodeQuestionTypes($session->question_types);
+  $plan = [];
+  $groups = [];
+  for ($index = 0; $index < $count; $index++) {
+   $type = $selectedTypes === [] ? null : $selectedTypes[$index % count($selectedTypes)];
+   $key = $type ?? 'Mixed';
+   $plan[] = $key;
+   $groups[$key] ??= ['type' => $type, 'needed' => 0, 'questions' => []];
+   $groups[$key]['needed']++;
+  }
+
+  $alignment = app(InterviewQuestionAlignmentService::class);
+  $languageConfig = $this->currentLanguageConfig();
+  $checkEnglishQuestionType = ($languageConfig['code'] ?? 'en') === 'en';
+  $seen = [$this->normalizedQuestionText($openingText) => true];
+  $excluded = [$openingText];
+  $batchSize = 10;
+  foreach ($groups as &$group) {
+   $attemptLimit = max(3, (int) ceil($group['needed'] / $batchSize) * 3);
+   for ($attempt = 0; $attempt < $attemptLimit && count($group['questions']) < $group['needed']; $attempt++) {
+    $remaining = $group['needed'] - count($group['questions']);
+    $generation = AIService::generateQuestionsWithProvider(
+     min($batchSize, $remaining),
+     $position,
+     (string) $session->difficulty,
+     (string) $session->interview_focus,
+     $requestedProvider,
+     $session->resume_text,
+     $session->job_description,
+     $group['type'] === null ? [] : [$group['type']],
+     (string) ($session->ai_assistance_level ?: 'standard'),
+     $dataset,
+     $languageConfig,
+     (bool) data_get($session->accommodation_profile, 'simplified_questions', false),
+     [
+      'exclude_question_texts' => $excluded,
+      'generation_attempts' => 2,
+      'max_output_tokens' => 3072,
+     ]
+    );
+    $provider = AIService::normalizeProviderKey($generation['provider'] ?? null);
+    if ($provider === '' || empty($generation['questions'])) {
+     break;
+    }
+
+    foreach ($generation['questions'] as $generatedText) {
+     $questionText = trim(preg_replace('/\s+/u', ' ', (string) $generatedText) ?? '');
+     $normalized = $this->normalizedQuestionText($questionText);
+     if ($normalized === '' || isset($seen[$normalized])) {
+      continue;
+     }
+     $excluded[] = $questionText;
+     if (! $alignment->isRoleRelevant($questionText, $position, (string) $session->job_description)
+      || ($checkEnglishQuestionType && $group['type'] !== null && ! $this->questionMatchesSelectedType($questionText, $group['type']))) {
+      continue;
+     }
+     $seen[$normalized] = true;
+     $group['questions'][] = [
+      'text' => $questionText,
+      'provider' => $provider,
+      'type' => $group['type'],
+     ];
+     if (count($group['questions']) >= $group['needed']) {
+      break;
+     }
+    }
+   }
+   if (count($group['questions']) !== $group['needed']) {
+    Log::warning('AI interview question set was incomplete after provider generation.', [
+     'target_position' => $position,
+     'question_type' => $group['type'],
+     'requested_count' => $group['needed'],
+     'prepared_count' => count($group['questions']),
+    ]);
+
+    return [];
+   }
+  }
+  unset($group);
+
+  $ordered = [];
+  foreach ($plan as $key) {
+   $ordered[] = array_shift($groups[$key]['questions']);
+  }
+
+  return $ordered;
  }
 
  private function preloadInitialInterviewQuestion(InterviewSession $session, Category $category, string $requestedProvider = ''): void
@@ -4398,7 +4674,9 @@ return response()->json([
  $difficulty,
  $position,
  $existingQuestionTexts,
- (string) ($session->job_description?? '')
+ (string) ($session->job_description?? ''),
+ (string) ($session->job_category?? ''),
+ (string) ($session->question_seniority?? 'all')
  );
  if ($record) {
  $records[] = $record;
@@ -4467,7 +4745,7 @@ return response()->json([
  );
  }
 
- private function firstLocalSourceQuestionRecord(array $dataset, array $selectedTypes, string $difficulty, string $position, array $existingQuestionTexts, string $jobDescription = ''):?array
+ private function firstLocalSourceQuestionRecord(array $dataset, array $selectedTypes, string $difficulty, string $position, array $existingQuestionTexts, string $jobDescription = '', ?string $industry = null, ?string $seniority = null):?array
  {
  $metadata = QuestionDatasetProvider::sourceMetadata($dataset);
  $difficulty = ucfirst(strtolower(trim($difficulty)))?: 'Medium';
@@ -4484,9 +4762,13 @@ return response()->json([
  ['difficulty' => true],
  ['difficulty' => false],
  ];
+ $hasCatalogFilter = trim((string) $industry) !== '' || ! in_array(strtolower(trim((string) $seniority)), ['', 'all'], true);
+ $questionPool = $hasCatalogFilter
+ ? QuestionDatasetProvider::filterQuestions((array) ($dataset['questions']?? []), $industry, $seniority)
+ : (array) ($dataset['questions']?? []);
 
  foreach ($passes as $pass) {
- foreach (($dataset['questions']?? []) as $question) {
+ foreach ($questionPool as $question) {
  if (! is_array($question)) {
  continue;
  }
@@ -4523,12 +4805,19 @@ return response()->json([
  'type' => $questionType,
  'difficulty' => $questionDifficulty,
  'expected_guide' => trim((string) ($question['expected_guide']?? '')),
+ 'industry' => $question['industry']?? null,
+ 'seniority' => $question['seniority']?? null,
+ 'exemplar_answer' => trim((string) ($question['exemplar_answer']?? '')),
  'mapped_skills' => array_values(array_filter((array) ($question['mapped_skills']?? ($dataset['default_skills']?? [])))),
  'source_name' => $question['source_name']?? $metadata['source_name']?? null,
  'source_url' => $question['source_url']?? $metadata['source_url']?? null,
  'source_type' => $question['source_type']?? $metadata['source_type']?? 'dataset',
  ]);
  }
+ }
+
+ if ($hasCatalogFilter) {
+ return $this->firstLocalSourceQuestionRecord($dataset, $selectedTypes, $difficulty, $position, $existingQuestionTexts, $jobDescription);
  }
 
  return null;
@@ -4581,6 +4870,34 @@ return response()->json([
  return Question::where('interview_session_id', $session->id)
  ->orderBy('id')
  ->get();
+ }
+
+ private function hasPreparedInterviewQuestionSet(InterviewSession $session): bool
+ {
+  return $this->isPreparedInterviewQuestionSequence($this->orderedQuestionsForSession($session), $session);
+ }
+
+ private function canSubmitPreparedInterviewQuestion(InterviewSession $session, Question $question): bool
+ {
+  $index = $this->questionIndexInSequence($this->orderedQuestionsForSession($session), $question);
+  if ($index === null) {
+   return false;
+  }
+
+  $answeredCount = InterviewAnswer::where('interview_session_id', $session->id)
+   ->whereNull('retry_of_answer_id')
+   ->count();
+
+  return $index <= $answeredCount;
+ }
+
+ private function isPreparedInterviewQuestionSequence($questions, InterviewSession $session): bool
+ {
+  $count = max(1, min(30, (int) ($session->num_questions ?? 1)));
+
+  return $questions->count() === $count + 1
+   && $questions->first()?->source_type === 'real_interview_opening'
+   && $questions->skip(1)->every(fn (Question $question): bool => $question->source_type === 'ai_generated');
  }
 
  private function questionIndexInSequence($questionSequence, Question $question):?int
@@ -4735,7 +5052,7 @@ return response()->json([
 
  private function normalizedQuestionText(string $questionText): string
  {
- return trim(preg_replace('/[^a-z0-9]+/', ' ', Str::lower($questionText))?? '');
+ return trim(preg_replace('/[^\pL\pN]+/u', ' ', Str::lower($questionText))?? '');
  }
 
  private function fallbackQuestionRecordsForSession(InterviewSession $session, array $selectedQuestionTypes, int $limit): array
@@ -4744,6 +5061,8 @@ return response()->json([
  ->whereNull('interview_session_id')
  ->where('status', 'active')
  ->where('difficulty', $session->difficulty)
+ ->when(filled($session->job_category), fn ($query) => $query->where('industry', $session->job_category))
+ ->when(! in_array((string) $session->question_seniority, ['', 'all'], true), fn ($query) => $query->whereIn('seniority', [$session->question_seniority, 'all']))
  ->when(! empty($selectedQuestionTypes), fn ($query) => $query->whereIn('type', $selectedQuestionTypes));
 
  $alignment = app(InterviewQuestionAlignmentService::class);
@@ -4771,6 +5090,9 @@ return response()->json([
  'question_text' => $question->question_text,
  'type' => $question->type,
  'expected_guide' => $question->expected_guide,
+ 'industry' => $question->industry,
+ 'seniority' => $question->seniority,
+ 'exemplar_answer' => $question->exemplar_answer,
  'mapped_skills' => $question->mapped_skills?? [],
  'source_name' => $question->source_name,
  'source_url' => $question->source_url,
@@ -5438,7 +5760,6 @@ return response()->json([
 
  private function saveGeneratedQuestionToAdminBank(array $questionData): void
  {
- try {
  Question::firstOrCreate(
  [
  'category_id' => $questionData['category_id'],
@@ -5450,6 +5771,9 @@ return response()->json([
  'type' => $questionData['type'],
  'status' => $questionData['status']?? 'active',
  'expected_guide' => $questionData['expected_guide']?? null,
+ 'industry' => $questionData['industry']?? null,
+ 'seniority' => $questionData['seniority']?? null,
+ 'exemplar_answer' => $questionData['exemplar_answer']?? null,
  'mapped_skills' => $questionData['mapped_skills']?? null,
  'source_name' => $questionData['source_name']?? null,
  'source_url' => $questionData['source_url']?? null,
@@ -5457,12 +5781,6 @@ return response()->json([
  'ai_provider' => $questionData['ai_provider']?? null,
  ]
  );
- } catch (\Throwable $e) {
- Log::warning('Unable to save AI-generated question to the admin bank.', [
- 'category_id' => $questionData['category_id']?? null,
- 'error' => $e->getMessage(),
- ]);
- }
  }
 
  private function aiGeneratedQuestionSourceMetadata(string $provider): array
@@ -6243,10 +6561,11 @@ return response()->json([
  return $gameLevelId > 0? GameLevel::find($gameLevelId): null;
  }
 
- private function discardActiveInterviewSessions(int $userId): void
+ private function discardActiveInterviewSessions(int $userId,?int $exceptSessionId = null): void
  {
  InterviewSession::where('user_id', $userId)
  ->whereIn('status', ['in_progress', 'processing'])
+ ->when($exceptSessionId !== null, fn ($query) => $query->where('id', '!=', $exceptSessionId))
  ->get()
  ->each(fn (InterviewSession $session) => $this->deleteInterviewSessionData($session));
  }

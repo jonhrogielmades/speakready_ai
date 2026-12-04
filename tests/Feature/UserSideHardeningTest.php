@@ -1412,7 +1412,7 @@ class UserSideHardeningTest extends TestCase
  'target_position' => 'Developer',
  'status' => 'in_progress',
  ]);
- $this->assertSame(1, Question::where('interview_session_id', $session->id)->count());
+ $this->assertSame(6, Question::where('interview_session_id', $session->id)->count());
 
  $this->actingAs($user)
  ->withSession(['active_interview_id' => $session->id])
@@ -1885,7 +1885,7 @@ class UserSideHardeningTest extends TestCase
  $this->assertStringContainsString('min-height: 390px !important;', $mobileSessionCss);
  }
 
- public function test_interview_start_waits_for_provider_questions_after_the_opening(): void
+ public function test_interview_start_prepares_provider_questions_after_the_opening(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category(['title' => 'Job Interview']);
@@ -1904,11 +1904,13 @@ class UserSideHardeningTest extends TestCase
  ->where('source_type', '!=', 'real_interview_opening')
  ->pluck('source_type');
 
- $this->assertSame([], $sourceTypes->all());
- $this->assertSame('openai', Question::where('interview_session_id', $session->id)->sole()->ai_provider);
+ $this->assertCount(5, $sourceTypes);
+ $this->assertTrue($sourceTypes->every(fn (string $sourceType): bool => $sourceType === 'ai_generated'));
+ $this->assertTrue(Question::where('interview_session_id', $session->id)->get()
+ ->every(fn (Question $question): bool => $question->ai_provider === 'openai'));
  }
 
- public function test_interview_start_creates_only_provider_opening_when_bank_is_empty(): void
+ public function test_interview_start_creates_provider_questions_when_bank_is_empty(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category();
@@ -1922,7 +1924,7 @@ class UserSideHardeningTest extends TestCase
 
  $session = InterviewSession::where('user_id', $user->id)->firstOrFail();
 
- $this->assertDatabaseCount('questions', 1);
+ $this->assertDatabaseCount('questions', 11);
  $this->assertDatabaseHas('questions', [
  'interview_session_id' => $session->id,
  'category_id' => $category->id,
@@ -1931,7 +1933,7 @@ class UserSideHardeningTest extends TestCase
  'status' => 'active',
  'source_type' => 'real_interview_opening',
  ]);
- $this->assertSame(0, Question::where('interview_session_id', $session->id)->where('type', 'Technical')->count());
+ $this->assertSame(5, Question::where('interview_session_id', $session->id)->where('type', 'Technical')->count());
  $this->assertTrue(
  Question::where('interview_session_id', $session->id)
  ->where('source_type', 'real_interview_opening')
@@ -3433,6 +3435,8 @@ class UserSideHardeningTest extends TestCase
  $this->assertDatabaseMissing('scores', ['interview_session_id' => $session->id]);
  $this->assertDatabaseMissing('feedback', ['interview_session_id' => $session->id]);
 
+ InterviewSession::query()->whereKey($session->id)
+ ->update(['updated_at' => now()->subMinutes(4)]);
  $this->app->call([new GenerateInterviewFeedback($session->id, $user->id), 'handle']);
 
  $this->assertStringContainsString($typedAnswer, $feedbackPrompt);
@@ -5197,8 +5201,60 @@ class UserSideHardeningTest extends TestCase
    'status' => 'active',
    'is_primary' => true,
   ]);
-  Http::fake(['api.openai.com/*' => function ($request) {
+  $generatedQuestionSerial = 0;
+  Http::fake(['api.openai.com/*' => function ($request) use (&$generatedQuestionSerial) {
    $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+   if (preg_match("/Generate\s+(\d+)\s+mock interview questions.*target position:\s*'([^']+)'/i", $prompt, $generationMatch)) {
+    $requestedCount = (int) $generationMatch[1];
+    $position = $generationMatch[2];
+    [$scenario, $task, $artifact] = match (true) {
+     str_contains(strtolower($position), 'seaman'), str_contains(strtolower($position), 'maritime') => [
+      'a vessel departure was delayed by an incomplete lifeboat check', 'a lifeboat safety check', 'lifeboat equipment',
+     ],
+     str_contains(strtolower($position), 'administrative') => [
+      'a citizen submitted a public records request with missing details', 'a public records request', 'public records',
+     ],
+     str_contains(strtolower($position), 'arborist') => [
+      'a tree inspection found damaged branches near a walkway', 'a branch safety inspection', 'tree condition',
+     ],
+     str_contains(strtolower($position), 'florist') => [
+      'a customer changed a bouquet order on the delivery day', 'a customer bouquet order', 'flower inventory',
+     ],
+     str_contains(strtolower($position), 'cleaner'), str_contains(strtolower($position), 'janitorial') => [
+      'a room needed urgent sanitation before visitors arrived', 'a room sanitation check', 'cleaning supplies',
+     ],
+     str_contains(strtolower($position), 'program manager') => [
+      'a program milestone slipped while stakeholders expected an update', 'a stakeholder status update', 'program milestones',
+     ],
+     str_contains(strtolower($position), 'network administrator') => [
+      'a network outage interrupted office access', 'a network outage investigation', 'network connections',
+     ],
+     str_contains(strtolower($position), 'it specialist') => [
+      'an application incident interrupted a team workflow', 'an application incident response', 'service logs',
+     ],
+     default => [
+      'an API release caused user requests to fail', 'an API error investigation', 'the deployment',
+     ],
+    };
+    preg_match('/Only generate questions from these requested question types: ([^.]+)\./', $prompt, $typeMatch);
+    preg_match_all('/Behavioral|Situational|Technical|Personal/', $typeMatch[1] ?? '', $requestedTypes);
+    $types = $requestedTypes[0] ?: ['Behavioral', 'Situational', 'Technical', 'Personal'];
+    $questions = [];
+    for ($index = 0; $index < $requestedCount; $index++) {
+     $generatedQuestionSerial++;
+     $serial = $generatedQuestionSerial;
+     $questions[] = match ($types[$index % count($types)]) {
+      'Behavioral' => "Tell me about a time you handled {$task} in the {$position} role during case {$serial}; what did you do and what was the result?",
+      'Situational' => "If {$scenario} while you worked in the {$position} role, what would you do first in case {$serial}?",
+      'Technical' => "How would you verify {$artifact} and complete {$task} in the {$position} role in case {$serial}?",
+      'Personal' => "Which strengths would help you handle {$task} in the {$position} role in case {$serial}?",
+     };
+    }
+
+    return Http::response(['choices' => [['finish_reason' => 'stop', 'message' => [
+     'content' => json_encode(['questions' => $questions]),
+    ]]]]);
+   }
    preg_match("/The target position is '([^']+)'/", $prompt, $match);
    $position = $match[1] ?? 'Developer';
 
@@ -5226,6 +5282,10 @@ class UserSideHardeningTest extends TestCase
 
  try {
  foreach ([
+ 'interview_review_timecodes',
+ 'interview_review_feedback',
+ 'interview_review_invites',
+ 'interview_review_videos',
  'interview_answer_provider_reviews',
  'feedback_audit_logs',
  'mentor_review_comments',

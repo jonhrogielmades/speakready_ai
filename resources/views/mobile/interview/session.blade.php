@@ -17,6 +17,7 @@
  $num = $sessionRecord->num_questions?? 5;
  $questions = \App\Models\Question::where('interview_session_id', $sessionRecord->id)
  ->orderBy('id')
+ ->limit(max(1, (int) ($sessionRecord->current_question_index ?? 0) + 1))
  ->get();
  $scenarioLabel = 'Job Interviews';
  } else {
@@ -244,8 +245,11 @@
  <span id="voiceSessionStatus">Ready</span>
  <span id="voiceSessionMeta"></span>
  </div>
+  <p class="small mb-0 mt-2" style="color:var(--tx3);">Pending audio is kept on this device for recovery, up to 24 hours. Use Clear voice session to delete it now. It is removed after your answer is saved.</p>
  </div>
  @endif
+
+  @include('shared.partials.interview-review-video')
 
  <div id="aiCoachPanel" class="ai-coach-answer-panel coaching-only" hidden data-state="idle">
  <div class="ai-coach-answer-header">
@@ -437,22 +441,13 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  'source_type' => $question->source_type,
  ])->all();
  $clientSavedStateForUi = is_array($savedStateForUi?? null)? $savedStateForUi: [];
- if (isset($clientSavedStateForUi['questions']) && is_array($clientSavedStateForUi['questions'])) {
- $clientSavedStateForUi['questions'] = collect($clientSavedStateForUi['questions'])
- ->map(fn ($question) => [
- 'id' => (int) ($question['id']?? 0),
- 'question_text' => (string) ($question['question_text']?? ''),
- 'source_type' => $question['source_type']?? null,
- ])
- ->filter(fn ($question) => $question['id'] > 0 && $question['question_text']!== '')
- ->values()
- ->all();
- }
+ $clientSavedStateForUi['questions'] = $clientQuestionsForUi;
  @endphp
  <script>
  window.SpeakReadyInterviewSetupDraftConfig = { storageKey: @json('speakready.interview.setupDraft.'.auth()->id()) };
  </script>
  <script src="{{ asset('js/interview-setup-draft.js?v=3') }}"></script>
+  <script src="{{ asset('js/shared/interview-audio-cache.js?v=1') }}"></script>
  <script>
  const savedSessionState = @json($clientSavedStateForUi);
  const initialQuestions = @json($clientQuestionsForUi);
@@ -710,6 +705,10 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  let activeTranscriptionEngine = isHybridTranscriptionMode() && displayRealtimeTranscriptInTextarea? (BrowserSpeechRecognition? 'browser': (serverTranscriptionSupported? 'server': null)): null;
  const transcriptOverlapMaxWords = 240;
  const voiceSessionRecordings = new Map();
+  const voiceAudioCache = window.SpeakReadyInterviewAudioCache;
+  const voiceAudioCacheUserPrefix = @json('user:'.auth()->id().':');
+  const voiceAudioCacheScope = @json('user:'.auth()->id().':session:'.$sessionRecord->id);
+  const voiceAudioCacheJobs = new Map();
  const voiceSessionTextTrackingByQuestion = new Map();
  let voiceSessionRecorder = null;
  let voiceSessionStream = null;
@@ -1111,6 +1110,67 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  return question?.id? `question:${question.id}`: `index:${index}`;
  }
 
+  function queueVoiceAudioCacheChange(key, change) {
+  if (!voiceAudioCache) return Promise.resolve(false);
+  const previous = voiceAudioCacheJobs.get(key) || Promise.resolve();
+  const job = previous.catch(() => false).then(change).catch(error => {
+  console.warn('Local voice recovery cache is unavailable:', error);
+  return false;
+  });
+  voiceAudioCacheJobs.set(key, job);
+  job.finally(() => { if (voiceAudioCacheJobs.get(key) === job) voiceAudioCacheJobs.delete(key); });
+  return job;
+  }
+
+  function persistVoiceSessionRecording(key, recording) {
+  return queueVoiceAudioCacheChange(key, () => voiceAudioCache.put(voiceAudioCacheScope, key, recording));
+  }
+
+  function forgetVoiceSessionRecording(key) {
+  return queueVoiceAudioCacheChange(key, () => voiceAudioCache.remove(voiceAudioCacheScope, key));
+  }
+
+  async function restorePendingVoiceSessionRecording(index = currentQIdx) {
+  if (!isVoiceTranscriptionMode() || !voiceAudioCache) return false;
+  const key = voiceSessionKeyFor(index);
+  if (voiceSessionRecordings.has(key)) return false;
+  const saved = await voiceAudioCache.get(voiceAudioCacheScope, key);
+  if (!saved?.blob || saved.blob.size < 128 || saved.blob.size > voiceSessionTranscriptionMaxBytes) return false;
+  const referenceFresh = Date.now() - Number(saved.recordingReferenceCreatedAt || 0) < 25 * 60 * 1000;
+  const recording = {
+  blob: saved.blob,
+  url: URL.createObjectURL(saved.blob),
+  mimeType: saved.mimeType || saved.blob.type || '',
+  size: saved.blob.size,
+  durationSeconds: Number(saved.durationSeconds || 0),
+  filename: saved.filename || voiceSessionFilename(index, saved.mimeType),
+  answerPrefix: saved.answerPrefix || '',
+  createdAt: new Date(saved.createdAt).toISOString(),
+  recordingReference: referenceFresh? (saved.recordingReference || ''): '',
+  recordingReferenceCreatedAt: referenceFresh? Number(saved.recordingReferenceCreatedAt || 0): 0,
+  transcriptionProof: referenceFresh? (saved.transcriptionProof || ''): '',
+  transcriptionVerified: referenceFresh && Boolean(saved.transcriptionVerified),
+  transcript: saved.transcript || '',
+  transcriptionStatus: saved.transcript? 'transcribed': 'ready',
+  };
+  voiceSessionRecordings.set(key, recording);
+  updateAnswerVoiceRecordingMetadata(index, recording);
+  setVoiceSessionUiState('ready', 'Recovered audio from this device', key);
+  showSessionNotice('Your pending voice recording was recovered from this device. Review it before sending.', 'warning');
+  return true;
+  }
+
+  async function clearVoiceAudioCacheForSession() {
+  if (!voiceAudioCache) return;
+  try {
+  await Promise.all(Array.from(voiceAudioCacheJobs.values()));
+  await voiceAudioCache.clearSession(voiceAudioCacheScope);
+  } catch (error) {
+  console.warn('Could not clear local voice recovery cache:', error);
+  }
+  }
+
+
  function voiceSessionTextTrackingFor(keyOrIndex = currentQIdx) {
  const key = typeof keyOrIndex === 'string'? keyOrIndex: voiceSessionKeyFor(keyOrIndex);
  const recording = voiceSessionRecordings.get(key);
@@ -1225,10 +1285,12 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  const recording = voiceSessionRecordings.get(key);
  if (recording) revokeVoiceSessionRecording(recording);
  voiceSessionRecordings.delete(key);
+  const cacheRemoval = forgetVoiceSessionRecording(key);
  voiceSessionTextTrackingByQuestion.delete(key);
  if (key === voiceSessionKeyFor(currentQIdx)) {
  updateAnswerVoiceRecordingMetadata(currentQIdx, null);
  }
+  return cacheRemoval;
  }
 
  function resetVoiceDerivedAnswerMetrics(index = currentQIdx) {
@@ -1324,7 +1386,7 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  return currentRecording;
  }
 
- function appendVoiceSessionRecordingUpload(formData, index = currentQIdx, recording = null) {
+  function appendVoiceSessionRecordingUpload(formData, index = currentQIdx, recording = null, options = {}) {
  const currentRecording = submittableVoiceSessionRecording(index, recording);
  if (!currentRecording) return false;
 
@@ -1333,7 +1395,14 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  const durationSeconds = Math.max(0, Math.round(Number(currentRecording.durationSeconds || 0)));
  const transcriptionStatus = String(currentRecording.transcriptionStatus || (currentRecording.transcript? 'transcribed': 'unavailable'));
 
- formData.append('voice_audio', blob, currentRecording.filename || voiceSessionFilename(index, mimeType));
+  const referenceIsFresh = options.allowReference !== false
+  && currentRecording.recordingReference
+  && Date.now() - Number(currentRecording.recordingReferenceCreatedAt || 0) < 25 * 60 * 1000;
+  if (referenceIsFresh) {
+  formData.append('voice_recording_reference', currentRecording.recordingReference);
+  } else {
+  formData.append('voice_audio', blob, currentRecording.filename || voiceSessionFilename(index, mimeType));
+  }
  formData.append('voice_recording_duration_seconds', durationSeconds);
  formData.append('voice_recording_transcription_status', transcriptionStatus);
  if (currentRecording.transcriptionProof) {
@@ -1514,7 +1583,7 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  }
  }
 
- function clearCurrentVoiceSession(event) {
+ async function clearCurrentVoiceSession(event) {
  event?.preventDefault();
  event?.stopPropagation();
  closeVoiceSessionMenu();
@@ -1543,7 +1612,7 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  &&!recordingWasManuallyEdited
  && normalizeTranscriptForMatch(currentText) === normalizeTranscriptForMatch(generatedAnswer);
 
- clearVoiceSessionRecordingFor(key);
+ await clearVoiceSessionRecordingFor(key);
  resetVoiceDerivedAnswerMetrics(currentQIdx);
 
  if (clearVoiceGeneratedText) {
@@ -1663,8 +1732,11 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  recording.transcriptionSource = data.transcription_source || 'ai';
  recording.transcriptionProof = String(data.transcription_proof || '');
  recording.transcriptionVerified = Boolean(data.transcription_verified && recording.transcriptionProof);
+  recording.recordingReference = String(data.recording_reference || '');
+  recording.recordingReferenceCreatedAt = recording.recordingReference? Date.now(): 0;
  recording.transcribedAt = new Date().toISOString();
  updateAnswerVoiceRecordingMetadata(index, recording);
+  void persistVoiceSessionRecording(voiceSessionKeyFor(index), recording);
  }
 
  if (index === currentQIdx) {
@@ -2066,7 +2138,13 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  setVoiceSessionUiState('idle', '', key);
  }
 
- resolve(recording);
+  if (recording) {
+  persistVoiceSessionRecording(key, recording).then(saved => {
+  if (!saved) showSessionNotice('This browser could not keep a recovery copy of your audio. Keep this tab open until you send the answer.', 'warning');
+  }).finally(() => resolve(recording));
+  } else {
+  resolve(recording);
+  }
  };
 
  recorder.onstop = finish;
@@ -2922,8 +3000,14 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  }
 
  try {
- const options = serverTranscriptionMimeType? { mimeType: serverTranscriptionMimeType }: undefined;
- serverTranscriptionRecorder = new MediaRecorder(serverTranscriptionStream, options);
+  const options = serverTranscriptionMimeType
+  ? { mimeType: serverTranscriptionMimeType, audioBitsPerSecond: 64000 }
+  : { audioBitsPerSecond: 64000 };
+  try {
+  serverTranscriptionRecorder = new MediaRecorder(serverTranscriptionStream, options);
+  } catch (error) {
+  serverTranscriptionRecorder = new MediaRecorder(serverTranscriptionStream, serverTranscriptionMimeType? { mimeType: serverTranscriptionMimeType }: undefined);
+  }
  serverTranscriptionSessionToken++;
  serverTranscriptionQueue = [];
  serverTranscriptionResults = new Map();
@@ -3766,6 +3850,24 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
 
  throw lastError || new Error(fallbackMessage);
  }
+
+  async function postAnswerWithRecordingFallback(url, formData, options = {}, index = currentQIdx) {
+  try {
+  return await postFormJsonWithRetry(url, formData, options);
+  } catch (error) {
+  const invalidReference = error?.status === 422
+  && error?.payload?.error_code === 'recording_reference_invalid'
+  && formData.has('voice_recording_reference');
+  const recording = submittableVoiceSessionRecording(index);
+  if (!invalidReference || !recording?.blob) throw error;
+  recording.recordingReference = '';
+  recording.recordingReferenceCreatedAt = 0;
+  formData.delete('voice_recording_reference');
+  formData.set('voice_audio', recording.blob, recording.filename || voiceSessionFilename(index, recording.mimeType));
+  await persistVoiceSessionRecording(voiceSessionKeyFor(index), recording);
+  return postFormJsonWithRetry(url, formData, { ...options, attempts: 1 });
+  }
+  }
 
  function setAiCoachButtonExpanded(expanded) {
  const button = document.getElementById('aiCoachHeadButton');
@@ -4781,6 +4883,7 @@ return fallbackText;
  if (interviewEnding) return;
 
  await finalizeCurrentTranscriptionForSubmit();
+  await window.reviewVideoCapture?.waitForRecovery();
  interviewEnding = true;
  setAnswerInputEnabled(false);
  await playClosingConversationAndSubmit();
@@ -4917,6 +5020,12 @@ return fallbackText;
 
  const restoredChat = restoreChatHistory();
  (async () => {
+  try {
+  await voiceAudioCache?.clearOtherUsers(voiceAudioCacheUserPrefix);
+  await restorePendingVoiceSessionRecording(currentQIdx);
+  } catch (error) {
+  console.warn('Pending voice recovery was unavailable:', error);
+  }
  await loadQuestion(currentQIdx, { append:!restoredChat });
  })();
  
@@ -4961,6 +5070,7 @@ return fallbackText;
  currentQIdx = idx;
  const q = questions[idx];
  if (!q) return;
+  window.reviewVideoCapture?.refreshForQuestion(q.id);
  resetAiCoachPanel();
  setAnswerInputEnabled(false);
  
@@ -5746,10 +5856,13 @@ return fallbackText;
  formData.append('posture_score', answersData[currentQIdx].posture_score);
  formData.append('notes', '');
 
- return postFormJsonWithRetry('{{ route("interview.answer") }}', formData, {
+  return postAnswerWithRecordingFallback('{{ route("interview.answer") }}', formData, {
  attempts: 3,
  fallbackMessage: 'We could not save your answer. Please try again.'
- });
+  }).then(async data => {
+  if (data.success) await forgetVoiceSessionRecording(voiceSessionKeyFor(currentQIdx));
+  return data;
+  });
  }
 
  function autoSaveState() {
@@ -5966,6 +6079,8 @@ return fallbackText;
  setCurrentAnswerTextareaText(answerText);
  }
 
+  await window.reviewVideoCapture?.stopForSubmit(questions[currentQIdx].id, wasSkipped);
+
  setAnswerInputEnabled(false);
 
  answersData[currentQIdx].text = answerText;
@@ -5984,6 +6099,8 @@ return fallbackText;
  finalAnswerSubmitted = true;
  try {
  await saveCurrentAnswer(wasSkipped, timedOut, answerText);
+  const reviewVideoSaved = await window.reviewVideoCapture?.uploadForQuestion(questions[currentQIdx].id);
+  if (reviewVideoSaved === false) showSessionNotice('Your answer was saved, but its optional review video did not upload. You can upload it from Peer and instructor review.', 'warning');
  } catch(error) {
  console.error(error);
  finalAnswerSubmitted = false;
@@ -6055,7 +6172,7 @@ return fallbackText;
 
  let answerCommitted = false;
  try {
- const data = await postFormJsonWithRetry('{{ route("interview.chatReply") }}', formData, {
+  const data = await postAnswerWithRecordingFallback('{{ route("interview.chatReply") }}', formData, {
  attempts: 2,
  timeoutMs: 200000,
  fallbackMessage: 'We could not send your answer. Please try again.'
@@ -6069,7 +6186,9 @@ return fallbackText;
  throw error;
  }
  answerCommitted = true;
+  await forgetVoiceSessionRecording(voiceSessionKeyFor(currentQIdx));
  pendingTimedOutSubmission = false;
+  const reviewVideoSaved = await window.reviewVideoCapture?.uploadForQuestion(questions[currentQIdx].id);
 
  if (data.interview_completed) {
  finalAnswerSubmitted = true;
@@ -6094,6 +6213,7 @@ return fallbackText;
  isSubmittingAnswer = false;
  updateSendAnswerButtonState();
  await loadQuestion(currentQIdx);
+  if (reviewVideoSaved === false) showSessionNotice('Your answer was saved, but its optional review video did not upload. You can upload it from Peer and instructor review.', 'warning');
  } catch(err) {
  const tb = document.getElementById('thinkingBubble');
  if(tb) tb.remove();
@@ -6239,7 +6359,7 @@ return fallbackText;
  formData.append('self_reported_confidence', 0);
  formData.append('eye_contact_score', answerState.eye_contact_score || 0);
  formData.append('posture_score', answerState.posture_score || 0);
- appendVoiceSessionRecordingUpload(formData, currentQIdx, voiceRecording);
+  appendVoiceSessionRecordingUpload(formData, currentQIdx, voiceRecording, { allowReference: false });
  }
 
  async function abortInterviewSession() {
@@ -6279,6 +6399,7 @@ return fallbackText;
 
  const data = payload.data || {};
  interviewTerminated = true;
+  await clearVoiceAudioCacheForSession();
  cleanupInterviewProcesses({ abortFetches: true });
  window.SpeakReadyInterviewSetupDraft?.clear();
  window.location.href = data.redirect_url || '{{ route("interview.setup") }}';
@@ -6605,6 +6726,7 @@ window.location.replace(finishReviewRedirectUrl);
 
  async function finishInterview() {
  if (feedbackSubmissionInFlight || interviewTerminated) return false;
+  await window.reviewVideoCapture?.waitForRecovery();
  feedbackSubmissionInFlight = true;
  cleanupInterviewProcesses();
  stopQuestionTimer();
@@ -6651,6 +6773,7 @@ startFinishReviewProgress();
 
   if (response.status === 202 && data.redirect_url && data.review_ready === false) {
   window.SpeakReadyInterviewSetupDraft?.clear();
+   await clearVoiceAudioCacheForSession();
   clearFinishReviewProgressTimer();
   await exitMobileFullscreen();
   window.location.replace(data.redirect_url);
@@ -6681,6 +6804,7 @@ startFinishReviewProgress();
  }
 
  window.SpeakReadyInterviewSetupDraft?.clear();
+  await clearVoiceAudioCacheForSession();
 await completeFinishReviewLoading(data.redirect_url);
  return true;
  }

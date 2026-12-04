@@ -13,6 +13,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Services\DetailedFeedbackReviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -83,6 +84,7 @@ class InitialProviderReviewReadinessTest extends TestCase
         $this->actingAs($user)->postJson(route('interview.finish'), ['session_id' => $session->id])
             ->assertStatus(202)->assertJsonPath('review_ready', false);
         Http::fake(Http::response($this->openAiResponse($payload)));
+        $this->ageForFullReviewFallback($session);
         $this->app->call([new GenerateInterviewFeedback($session->id, $user->id), 'handle']);
 
         $this->assertSame('verified', $session->fresh()->feedback_status);
@@ -100,6 +102,7 @@ class InitialProviderReviewReadinessTest extends TestCase
             ->assertStatus(202)->assertJsonPath('review_ready', false)
             ->assertJsonPath('redirect_url', route('user.review', $session));
         Http::fake(Http::response(['error' => ['message' => 'Too many requests']], 429));
+        $this->ageForFullReviewFallback($session);
         $job = new GenerateInterviewFeedback($session->id, $user->id);
         try {
             $this->app->call([$job, 'handle']);
@@ -138,6 +141,7 @@ class InitialProviderReviewReadinessTest extends TestCase
         $changed = 'I observed the database query investigation but did not inspect the execution plan myself.';
         InterviewAnswer::whereKey($answer->id)->update(['answer_text' => $changed]);
         Http::fake(Http::response($this->openAiResponse($payload)));
+        $this->ageForFullReviewFallback($session);
         try {
             $this->app->call([new GenerateInterviewFeedback($session->id, $user->id), 'handle']);
         } catch (\Throwable) {
@@ -167,6 +171,14 @@ class InitialProviderReviewReadinessTest extends TestCase
         $this->assertDatabaseMissing('scores', ['interview_session_id' => $session->id]);
         $this->assertDatabaseMissing('feedback', ['interview_session_id' => $session->id]);
         Http::assertNothingSent();
+    }
+
+    private function ageForFullReviewFallback(InterviewSession $session): void
+    {
+        // These cases exercise the bounded full-provider fallback after the
+        // focused answer preparation window has passed.
+        DB::table('interview_sessions')->where('id', $session->id)
+            ->update(['updated_at' => now()->subMinutes(4)]);
     }
 
     private function fixture(): array

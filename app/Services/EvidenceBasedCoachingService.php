@@ -8,7 +8,7 @@ use Illuminate\Support\Collection;
 
 final class EvidenceBasedCoachingService
 {
- public const VERSION = 10;
+ public const VERSION = 11;
 
  private const VOICE_MODES = ['voice', 'hybrid', 'voice_and_text'];
  private const CAMERA_STRICT_PROTOCOL = 2;
@@ -34,14 +34,27 @@ final class EvidenceBasedCoachingService
  $duration = $this->boundedInt($metrics['voice_duration']?? 0, 0, 7200);
  $wordCount = TranscriptService::wordCount($answerText);
  $deliveryMeasured = in_array($mode, self::VOICE_MODES, true) && $duration > 0 && $wordCount > 0;
+ $acoustic = is_array($metrics['acoustic_analysis']?? null)? $metrics['acoustic_analysis']: [];
+ $acousticStatus = (string) ($acoustic['status']?? 'not_measured');
+ $acousticAvailable = in_array($acousticStatus, ['measured', 'partial'], true);
+ $acousticComplete = $acousticStatus === 'measured';
+ $pauseAdjustedSeconds = $acousticComplete && is_numeric($acoustic['pause_adjusted_seconds']?? null)
+ ? max(0.0, (float) $acoustic['pause_adjusted_seconds']): 0.0;
+  $pauseAdjustedRate = $deliveryMeasured && $pauseAdjustedSeconds >= 1
+  ? ($wordCount / $pauseAdjustedSeconds) * 60: null;
+  // Short noisy spans can make an acoustic pace estimate implausibly high.
+  $pauseAdjustedWpm = $pauseAdjustedRate!== null && $pauseAdjustedRate >= 1 && $pauseAdjustedRate <= 400
+  ? (int) round($pauseAdjustedRate): null;
 
  $delivery = [
- 'status' => $deliveryMeasured? 'measured': 'not_measured',
+ 'status' => $deliveryMeasured? 'measured': ($acousticAvailable? 'partial': 'not_measured'),
  'source' => $deliveryMeasured? 'server_audio_and_transcript': null,
  'word_count' => $deliveryMeasured? $wordCount: null,
  'duration_seconds' => $deliveryMeasured? $duration: null,
  'wpm' => $deliveryMeasured? (int) round(($wordCount / max(1, $duration)) * 60): null,
- 'pause_count' => $deliveryMeasured? $this->boundedInt($metrics['pause_count']?? 0, 0, 500): null,
+  'pause_adjusted_wpm' => $pauseAdjustedWpm,
+ 'pause_count' => $acousticAvailable? $this->boundedInt($acoustic['pause_count']?? 0, 0, 500): null,
+ 'acoustic' => $acousticAvailable? $acoustic: ['status' => 'not_measured'],
  'filler_total' => null,
  'high_confidence_filler_total' => null,
  'context_sensitive_filler_total' => null,
@@ -49,7 +62,11 @@ final class EvidenceBasedCoachingService
  'filler_breakdown' => [],
  'filler_rate_per_100' => null,
  'filler_events' => [],
- 'caveat' => $deliveryMeasured? 'Words and possible filler words come from the verified voice text, and duration comes from the uploaded audio container. Pauses are not scored without a server audio-side detector. Voice text may miss hesitation sounds, and some matched words may still make sense.': 'Speaking pace was not measured because this answer does not have both a server-readable audio duration and usable verified voice text.',
+ 'caveat' => $deliveryMeasured
+ ? 'Elapsed WPM uses verified voice text and uploaded audio duration. Local energy-based pauses, pause-adjusted WPM, pitch, and volume are signal estimates and can include noise or other speakers. Voice text may miss hesitation sounds; transcription can use cloud AI.'
+ : ($acousticAvailable
+ ? 'Local acoustic signals were measured, but speaking pace and filler words need verified voice text and a readable recording duration. Energy can include noise or other speakers.'
+ : 'Speaking pace was not measured because this answer does not have both a server-readable audio duration and usable verified voice text.'),
  ];
 
  if ($deliveryMeasured) {
@@ -560,7 +577,19 @@ final class EvidenceBasedCoachingService
  private function deliveryFeedback(array $delivery): array
  {
  $status = (string) ($delivery['status']?? 'not_measured');
+ $acoustic = is_array($delivery['acoustic']?? null)? $delivery['acoustic']: [];
+ $acousticAvailable = in_array((string) ($acoustic['status']?? ''), ['measured', 'partial'], true);
  if ($status!== 'measured') {
+ if ($acousticAvailable) {
+ return [
+ 'status' => 'partial',
+ 'observation' => 'Local audio analysis detected '.(int) ($acoustic['pause_count']?? 0).' possible pauses of at least 0.3 seconds. Speaking pace and filler words need verified voice text.',
+ 'tip' => 'Record a clear voice answer and check the transcript to get a speaking pace estimate.',
+ 'tips' => ['Record a clear voice answer and check the transcript to get a speaking pace estimate.'],
+ 'evidence' => $this->acousticDeliveryEvidence($delivery),
+ 'limitation' => (string) ($delivery['caveat']?? ''),
+ ];
+ }
  return [
  'status' => 'not_measured',
  'observation' => 'Speaking was not measured for this answer, so no filler, pace, or pause note was made.',
@@ -583,7 +612,16 @@ final class EvidenceBasedCoachingService
  ));
  $observation = $total > 0? "The saved voice text found {$total} possible filler words in {$wordCount} words ({$rate} per 100 words)".($breakdownText!== ''? ": {$breakdownText}.": '.'): "No saved filler words were found in the {$wordCount}-word voice text.";
  if (($delivery['wpm']?? null)!== null) {
- $observation.= ' Your estimated speaking pace was '.(int) $delivery['wpm'].' WPM.';
+ $observation.= ' Your elapsed speaking pace was '.(int) $delivery['wpm'].' WPM.';
+ }
+ if (($delivery['pause_adjusted_wpm']?? null)!== null) {
+ $observation.= ' Local audio energy detected '.(int) ($delivery['pause_count']?? 0).' possible pauses of at least 0.3 seconds; pace excluding those pauses was '.(int) $delivery['pause_adjusted_wpm'].' WPM.';
+ }
+ if ($acousticAvailable && ($acoustic['pitch_status']?? null) === 'measured') {
+ $observation.= ' Estimated median pitch was '.(float) $acoustic['pitch_median_hz'].' Hz with '.(float) $acoustic['pitch_variation_hz'].' Hz variation across sampled voiced frames.';
+ }
+ if ($acousticAvailable && is_numeric($acoustic['volume_variation_db']?? null)) {
+ $observation.= ' The middle 80% of detected voice-energy levels varied by '.(float) $acoustic['volume_variation_db'].' dB.';
  }
 
  $tips = [];
@@ -605,10 +643,9 @@ final class EvidenceBasedCoachingService
  'observation' => $observation,
  'tip' => $tips[0],
  'tips' => $tips,
- 'evidence' => [
+ 'evidence' => array_merge($this->acousticDeliveryEvidence($delivery), [
  'duration_seconds' => $delivery['duration_seconds']?? null,
  'wpm' => $delivery['wpm']?? null,
- 'pause_count' => $delivery['pause_count']?? null,
  'word_count' => $wordCount,
  'filler_total' => $total,
  'high_confidence_filler_total' => (int) ($delivery['high_confidence_filler_total']?? 0),
@@ -621,8 +658,26 @@ final class EvidenceBasedCoachingService
  array_values($breakdown)
  ),
  'filler_events' => array_values((array) ($delivery['filler_events']?? [])),
- ],
+ ]),
  'limitation' => (string) ($delivery['caveat']?? ''),
+ ];
+ }
+
+ private function acousticDeliveryEvidence(array $delivery): array
+ {
+ $acoustic = is_array($delivery['acoustic']?? null)? $delivery['acoustic']: [];
+ $available = in_array((string) ($acoustic['status']?? ''), ['measured', 'partial'], true);
+
+ return [
+ 'acoustic_status' => $available? $acoustic['status']: 'not_measured',
+ 'pause_count' => $available? $delivery['pause_count']?? null: null,
+ 'pause_seconds' => $available? $acoustic['pause_seconds']?? null: null,
+ 'pause_threshold_ms' => $available? $acoustic['pause_threshold_ms']?? null: null,
+ 'pause_adjusted_wpm' => $delivery['pause_adjusted_wpm']?? null,
+ 'pitch_median_hz' => $available? $acoustic['pitch_median_hz']?? null: null,
+ 'pitch_variation_hz' => $available? $acoustic['pitch_variation_hz']?? null: null,
+ 'volume_median_dbfs' => $available? $acoustic['volume_median_dbfs']?? null: null,
+ 'volume_variation_db' => $available? $acoustic['volume_variation_db']?? null: null,
  ];
  }
 

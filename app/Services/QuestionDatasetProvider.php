@@ -105,6 +105,7 @@ class QuestionDatasetProvider
  'type' => 'Behavioral',
  'difficulty' => 'Medium',
  'expected_guide' => 'Use STAR: situation, task, action, result. Include ownership, decision-making, and measurable impact.',
+  'exemplar_answer' => 'During a team project, our deadline moved forward. I was responsible for the handoff, so I reorganized the tasks and checked progress with each teammate. We delivered the work on time and documented the process for the next project.',
  'mapped_skills' => ['Problem Solving', 'STAR Method', 'Impact'],
  ],
  [
@@ -168,6 +169,9 @@ class QuestionDatasetProvider
  'type' => 'Situational',
  'difficulty' => 'Medium',
  'expected_guide' => 'Show empathy, active listening, calm tone, policy awareness, and a clear resolution path.',
+  'industry' => 'Customer and Sales',
+  'seniority' => 'entry',
+  'exemplar_answer' => 'I would first listen without interrupting, confirm the customer’s concern, and check the relevant policy. I would explain the available options clearly, resolve what I can, and escalate anything outside my authority while keeping the customer updated.',
  'mapped_skills' => ['Customer Service', 'Emotional Control', 'Problem Solving'],
  ],
  [
@@ -545,11 +549,14 @@ class QuestionDatasetProvider
  $mappedSkills = array_map('trim', explode(',', $mappedSkills));
  }
 
- return [
+ return self::catalogQuestion([
  'question_text' => $questionText,
  'type' => trim((string) ($question['type']?? 'Behavioral'))?: 'Behavioral',
  'difficulty' => ucfirst(strtolower(trim((string) ($question['difficulty']?? 'Medium')))),
  'expected_guide' => trim((string) ($question['expected_guide']?? '')),
+  'exemplar_answer' => trim((string) ($question['exemplar_answer']?? $question['sample_answer']?? '')),
+  'industry' => trim((string) ($question['industry']?? '')),
+  'seniority' => trim((string) ($question['seniority']?? '')),
  'mapped_skills' => array_values(array_filter((array) $mappedSkills)),
  'source_name' => $primarySource['name']?? 'SpeakReady reliable question bank',
  'source_url' => $primarySource['url']?? null,
@@ -563,7 +570,7 @@ class QuestionDatasetProvider
  self::targetRoleValues($question['archive_roles']?? [])
  ))),
  'archive_experience_levels' => array_values(array_filter((array) ($question['archive_experience_levels']?? []))),
- ];
+  ]);
  }
 
  private static function mergeDatasetSources(array $existingSources, array $sourceKeys, array $indexedSources): array
@@ -716,11 +723,21 @@ class QuestionDatasetProvider
  $questionText = trim((string) ($row['question_text']?? ''));
  $dedupeKey = self::questionDedupeKey($questionText);
 
- if ($questionText === '' || $dedupeKey === '' || isset($seen[$dedupeKey])) {
+ if ($questionText === '' || $dedupeKey === '') {
  continue;
  }
 
- $seen[$dedupeKey] = true;
+ if (isset($seen[$dedupeKey])) {
+  $existingIndex = $seen[$dedupeKey];
+  foreach (['exemplar_answer', 'industry', 'seniority'] as $field) {
+   if (empty($questions[$existingIndex][$field]) && ! empty($row[$field])) {
+    $questions[$existingIndex][$field] = $row[$field];
+   }
+  }
+  continue;
+ }
+
+ $seen[$dedupeKey] = count($questions);
  $row['question_text'] = $questionText;
  $questions[] = $row;
  }
@@ -902,6 +919,9 @@ class QuestionDatasetProvider
  'type' => self::csvValue($row, 'type')?: self::csvQuestionType($category, $role, $answer),
  'difficulty' => self::csvValue($row, 'difficulty')?: 'Medium',
  'expected_guide' => self::csvValue($row, 'expected_guide')?: ($answer?: self::csvDefaultExpectedGuide($role, $category)),
+  'exemplar_answer' => $answer?: self::csvValue($row, 'exemplar_answer', 'model_answer'),
+  'industry' => self::csvValue($row, 'industry'),
+  'seniority' => self::csvValue($row, 'seniority', 'experience_level'),
  'mapped_skills' => $mappedSkills,
  'source_keys' => $sourceKeys,
  'provenance' => self::csvValue($row, 'provenance')?: $defaults['provenance'],
@@ -1117,12 +1137,12 @@ class QuestionDatasetProvider
  'mapped_skills' => $dataset['default_skills']?? ['Communication'],
  ];
 
- return array_merge(self::sourceMetadata($dataset), $question, [
+ return array_merge(self::sourceMetadata($dataset), self::catalogQuestion($question), [
  'category' => $dataset['category']?? $category->title,
  ]);
  }
 
- public static function rankedQuestions(array $dataset, string $position, string $difficulty, array $questionTypes = [], int $limit = 1, array $excludeQuestionTexts = []): array
+ public static function rankedQuestions(array $dataset, string $position, string $difficulty, array $questionTypes = [], int $limit = 1, array $excludeQuestionTexts = [], ?string $industry = null, ?string $seniority = null): array
  {
  $limit = max(1, min(30, $limit));
  $difficulty = ucfirst(strtolower(trim($difficulty)))?: 'Medium';
@@ -1139,7 +1159,7 @@ class QuestionDatasetProvider
  ->all();
  $metadata = self::sourceMetadata($dataset);
  $questions = collect($dataset['questions']?? [])
- ->filter(fn ($question) => is_array($question));
+ ->filter(fn ($question) => is_array($question) && QuestionBankMetadataService::matches($question, $industry, $seniority));
 
  if ($selectedTypes!== []) {
  $questions = $questions->filter(fn (array $question) => in_array(
@@ -1167,6 +1187,9 @@ class QuestionDatasetProvider
  'type' => ucfirst(strtolower(trim((string) ($question['type']?? 'Behavioral'))))?: 'Behavioral',
  'difficulty' => ucfirst(strtolower(trim((string) ($question['difficulty']?? $difficulty))))?: $difficulty,
  'expected_guide' => trim((string) ($question['expected_guide']?? '')),
+ 'industry' => QuestionBankMetadataService::industry($question),
+ 'seniority' => QuestionBankMetadataService::seniority($question),
+ 'exemplar_answer' => trim((string) ($question['exemplar_answer']?? '')),
  'mapped_skills' => array_values(array_filter((array) ($question['mapped_skills']?? ($dataset['default_skills']?? [])))),
  'source_name' => $question['source_name']?? $metadata['source_name']?? null,
  'source_url' => $question['source_url']?? $metadata['source_url']?? null,
@@ -1203,9 +1226,36 @@ class QuestionDatasetProvider
  $metadata = self::sourceMetadata($dataset);
 
  return collect($dataset['questions']?? [])
- ->map(fn (array $question) => array_merge($metadata, $question, [
+ ->map(fn (array $question) => array_merge($metadata, self::catalogQuestion($question), [
  'category' => $dataset['category']?? 'Community Datasets',
  ]))
  ->all();
+ }
+
+ public static function catalogQuestion(array $question): array
+ {
+  $question['industry'] = QuestionBankMetadataService::industry($question);
+  $question['seniority'] = QuestionBankMetadataService::seniority($question);
+  $question['exemplar_answer'] = trim((string) ($question['exemplar_answer']?? ''));
+
+  return $question;
+ }
+
+ public static function filterQuestions(array $questions, ?string $industry = null, ?string $seniority = null): array
+ {
+  $selectedSeniority = strtolower(trim((string) $seniority));
+  $filtered = array_values(array_map(
+   self::catalogQuestion(...),
+   array_filter($questions, fn ($question) => is_array($question)
+    && QuestionBankMetadataService::matches($question, $industry, $seniority))
+  ));
+
+  if (in_array($selectedSeniority, ['entry', 'mid', 'senior'], true)) {
+   $exact = array_values(array_filter($filtered, fn (array $question): bool => $question['seniority'] === $selectedSeniority));
+   $general = array_values(array_filter($filtered, fn (array $question): bool => $question['seniority'] !== $selectedSeniority));
+   return array_merge($exact, $general);
+  }
+
+  return $filtered;
  }
 }

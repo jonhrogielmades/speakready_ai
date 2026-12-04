@@ -141,7 +141,12 @@ class AutomaticDetailedReviewProgressTest extends TestCase
 
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
             ->assertOk()
-            ->assertExactJson(['status' => 'pending', 'retry_after_ms' => 2000])
+            ->assertExactJson([
+                'status' => 'pending',
+                'retry_after_ms' => 2000,
+                'verified_answers' => 0,
+                'total_answers' => 0,
+            ])
             ->assertHeader('Cache-Control', 'no-store, private');
 
         $this->assertSame($before, $session->fresh()->getAttributes());
@@ -182,6 +187,38 @@ class AutomaticDetailedReviewProgressTest extends TestCase
         $this->mockStatusService(true, false);
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
             ->assertOk()->assertJsonPath('status', 'pending');
+
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    public function test_stale_pending_and_processing_reviews_offer_retry_without_writing_on_get(): void
+    {
+        $user = $this->user();
+        $session = $this->reviewSession($user, ['feedback_status' => 'pending']);
+        Cache::forget('feedback-answer-initial-preparation:'.$session->id);
+        Cache::forget('feedback-answer-recovery-wait:'.$session->id);
+        $this->mockStatusService(true, true);
+
+        InterviewSession::query()->whereKey($session->id)
+            ->update(['updated_at' => now()->subMinutes(4)]);
+        $beforePendingGet = $session->fresh()->getAttributes();
+        $this->actingAs($user)->getJson(route('user.review.status', $session->id))
+            ->assertOk()->assertJsonPath('status', 'failed');
+        $this->actingAs($user)->get(route('user.review', $session->id))
+            ->assertOk()->assertSee('Retry AI review');
+        $this->assertSame($beforePendingGet, $session->fresh()->getAttributes());
+
+        InterviewSession::query()->whereKey($session->id)->update([
+            'feedback_status' => 'processing',
+            'feedback_started_at' => now()->subMinutes(6),
+        ]);
+        $beforeProcessingGet = $session->fresh()->getAttributes();
+        $this->actingAs($user)->getJson(route('user.review.status', $session->id))
+            ->assertOk()->assertJsonPath('status', 'failed');
+        $this->actingAs($user)->get(route('user.review', $session->id))
+            ->assertOk()->assertSee('Retry AI review');
+        $this->assertSame($beforeProcessingGet, $session->fresh()->getAttributes());
 
         Queue::assertNothingPushed();
         Http::assertNothingSent();

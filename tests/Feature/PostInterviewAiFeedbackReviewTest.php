@@ -97,6 +97,10 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
         [$user, $session, $answer] = $this->fixture();
         $this->actingAs($user)->postJson(route('interview.finish'), ['session_id' => $session->id])
             ->assertStatus(202);
+        // This test exercises the full-provider fallback after the bounded
+        // focused-answer preparation window has elapsed.
+        InterviewSession::query()->whereKey($session->id)
+            ->update(['updated_at' => now()->subMinutes(4)]);
 
         Http::fake(Http::response([
             'choices' => [[
@@ -126,6 +130,8 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
         [$user, $session, $answer] = $this->fixture();
         $this->actingAs($user)->postJson(route('interview.finish'), ['session_id' => $session->id])
             ->assertStatus(202);
+        InterviewSession::query()->whereKey($session->id)
+            ->update(['updated_at' => now()->subMinutes(4)]);
 
         Http::fake(Http::response([
             'choices' => [[

@@ -65,6 +65,7 @@ class InterviewSessionSchema
             $table->string('difficulty')->default('medium');
             $table->string('target_position')->nullable();
             $table->string('job_category', 100)->nullable();
+            $table->string('question_seniority', 16)->default('all');
             $table->longText('resume_text')->nullable();
             $table->longText('job_description')->nullable();
             $table->integer('num_questions')->default(5);
@@ -125,6 +126,9 @@ class InterviewSessionSchema
         }
         if (self::isMissing($missing, 'job_category')) {
             $table->string('job_category', 100)->nullable();
+        }
+        if (self::isMissing($missing, 'question_seniority')) {
+            $table->string('question_seniority', 16)->default('all');
         }
         if (self::isMissing($missing, 'resume_text')) {
             $table->longText('resume_text')->nullable();
@@ -279,6 +283,7 @@ class InterviewSessionSchema
             'difficulty',
             'target_position',
             'job_category',
+            'question_seniority',
             'resume_text',
             'job_description',
             'num_questions',

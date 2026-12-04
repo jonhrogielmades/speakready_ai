@@ -157,13 +157,23 @@ class InterviewAvatarSelectionTest extends TestCase
             'status' => 'active',
             'is_primary' => true,
         ]);
-        $prompts = [];
-        Http::fake(['api.openai.com/*' => function ($request) use (&$prompts) {
-            $prompts[] = (string) data_get($request->data(), 'messages.1.content', '');
+        $openingPrompts = [];
+        $generationBatch = 0;
+        Http::fake(['api.openai.com/*' => function ($request) use (&$openingPrompts, &$generationBatch) {
+            $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+            if (preg_match('/Generate (\d+) mock interview questions/', $prompt, $matches)) {
+                $generationBatch++;
+                $questions = array_map(
+                    fn (int $index): string => "For the Developer role, how would you resolve code review issue {$generationBatch}-{$index}?",
+                    range(1, (int) $matches[1])
+                );
+                $content = json_encode(['questions' => $questions]);
+            } else {
+                $openingPrompts[] = $prompt;
+                $content = 'Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.';
+            }
 
-            return Http::response(['choices' => [['message' => [
-                'content' => 'Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.',
-            ]]]]);
+            return Http::response(['choices' => [['message' => ['content' => $content]]]]);
         }]);
 
         foreach (InterviewerAvatar::keys() as $avatar) {
@@ -177,9 +187,10 @@ class InterviewAvatarSelectionTest extends TestCase
                 ->firstOrFail();
 
             $this->assertSame($avatar, $session->interviewer_avatar);
-            $this->assertStringContainsString(InterviewerAvatar::label($avatar), $prompts[array_key_last($prompts)]);
+            $this->assertStringContainsString(InterviewerAvatar::label($avatar), $openingPrompts[array_key_last($openingPrompts)]);
             $this->assertStringContainsString('Tell me about yourself', $opening->question_text);
             $this->assertSame('openai', $opening->ai_provider);
+            $this->assertSame(5, Question::where('interview_session_id', $session->id)->where('source_type', 'ai_generated')->count());
         }
     }
 

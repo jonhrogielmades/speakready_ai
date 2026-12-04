@@ -472,14 +472,13 @@ AI_PROVIDER_RETRIES=2
 AI_PROVIDER_RETRY_DELAY_MS=250
 AI_JSON_MAX_TOKENS=4096
 AI_CHAT_MAX_TOKENS=1000
-AI_CHAT_TEMPERATURE=0.1
 AI_COACH_CHAT_TIMEOUT=20
 AI_COACH_CHAT_ATTEMPTS=1
 AI_COACH_CHAT_MAX_PROVIDERS=3
 AI_COACH_MIN_RELIABILITY_PERCENT=95
 ```
 
-AI Coach chat uses a low temperature for more consistent guidance, bounded provider failover, and a deterministic evidence gate before responses are saved. `AI_COACH_MIN_RELIABILITY_PERCENT` is the required safeguard pass rate (clamped to 95-100), not a statistical accuracy claim; every critical check must also pass. Unsupported personal facts, scores, guarantees, external sources, high-risk numbers, file claims, topic drift, and prompt-boundary leaks fail closed to a local response. The final gate decision is stored with each coach reply for auditing. Users must still verify personal claims, scores, employers, credentials, dates, and results before using them in an interview.
+AI Coach chat and structured feedback request temperature 0 where the model supports it, with bounded provider failover and a deterministic evidence gate before responses are saved. Some models do not accept a temperature parameter; even temperature 0 does not guarantee identical provider outputs. `AI_COACH_MIN_RELIABILITY_PERCENT` is the required safeguard pass rate (clamped to 95-100), not a statistical accuracy claim; every critical check must also pass. Unsupported personal facts, scores, guarantees, external sources, high-risk numbers, file claims, topic drift, and prompt-boundary leaks fail closed to a local response. The final gate decision is stored with each coach reply for auditing. Users must still verify personal claims, scores, employers, credentials, dates, and results before using them in an interview.
 
 ### Feedback Reliability And Fallbacks
 
@@ -745,6 +744,8 @@ Recommended container settings:
 - `QUEUE_CONNECTION=database`
 - `SESSION_DRIVER=database`
 
+Optional peer/instructor review videos are limited to 50 MiB per file by Laravel. The included container allows 55 MiB PHP file uploads and 60 MiB multipart requests through PHP and Nginx; any upstream proxy must also allow at least 60 MiB. The image includes `ffprobe` (from FFmpeg) to measure video duration for time-coded feedback validation.
+
 On startup, `docker-start.sh`:
 
 - Creates required storage and cache directories.
@@ -836,8 +837,26 @@ php artisan app:normalize-id-sequences --force
 php artisan app:repair-feedback-coaching --limit=250
 php artisan ai:export-feedback-training
 php artisan ai:train-feedback-model
+php artisan ai:train-readiness-models
+php artisan datasets:prepare-all-csvs
 php artisan ai:auto-train-feedback-model
 ```
+
+The datasets:prepare-all-csvs command scans the project CSV sources and writes
+each feedback, question/answer, and system-evaluation CSV as a separate
+normalized dataset under storage/app/private/datasets/normalized/curated. It
+does not merge incompatible CSV schemas or use question-bank data as readiness
+labels.
+
+The readiness training command reads the default readiness CSV, evaluates the
+weighted baseline, Decision Tree, Naive Bayes, Logistic Regression, KNN,
+Random Forest, K-Means, and TF-IDF similarity pipeline, and writes metrics,
+predictions, model files, and charts under
+storage/app/private/datasets/evals/readiness. By default the labels are
+generated from the existing weighted rubric, so the report identifies its
+percentages as rubric agreement rather than independent human accuracy. Pass
+--label-column=human_readiness_band when an independent outcome column is
+available. Use --limit=2000 for a quick smoke test.
 
 ## Testing
 

@@ -12,6 +12,10 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
+        $schedule->command('privacy:prune-pending-voice')
+            ->everyTenMinutes()
+            ->withoutOverlapping(10);
+
         $schedule->command('feedback:requeue-stale')
             ->everyMinute()
             ->withoutOverlapping(10)

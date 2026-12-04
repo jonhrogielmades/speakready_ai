@@ -35,6 +35,28 @@ final class VoiceRecordingCleanupService
         return $this->recordings('game_answers', 'game_session_id', $sessionIds);
     }
 
+    /**
+     * @param array<int, int> $sessionIds
+     * @return array<int, array{disk: string, path: string}>
+     */
+    public function reviewVideos(array $sessionIds): array
+    {
+        if ($sessionIds === [] || ! Schema::hasTable('interview_review_videos')) {
+            return [];
+        }
+
+        return DB::table('interview_review_videos')
+            ->whereIn('interview_session_id', $sessionIds)
+            ->get(['disk', 'path'])
+            ->map(fn ($video): array => [
+                'disk' => trim((string) ($video->disk ?: 'local')),
+                'path' => trim((string) $video->path),
+            ])
+            ->filter(fn (array $video): bool => $video['path'] !== '')
+            ->values()
+            ->all();
+    }
+
     /** @param array<int, array{disk: string, path: string}> $recordings */
     public function delete(array $recordings, string $context): void
     {

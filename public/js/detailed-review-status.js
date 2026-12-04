@@ -22,6 +22,7 @@
         var maximumWait = 600000;
         var maximumAttempts = 300;
         var nextDelay = 2000;
+        var initialReadyAnswerCount = Number(panel.dataset.readyAnswerCount) || 0;
 
         function setText(heading, detail) {
             if (title) title.textContent = heading;
@@ -57,7 +58,6 @@
         }
 
         function offerRetry(detail, heading) {
-            stop();
             showPanel();
             setText(
                 heading || 'Your AI answer reviews need another attempt.',
@@ -65,13 +65,15 @@
             );
             if (retry) retry.hidden = false;
             if (reload) reload.hidden = true;
+            nextDelay = 15000;
         }
 
         function offerReload(detail) {
+            var retryWasVisible = retry && !retry.hidden;
             stop();
             showPanel();
             setText('Your AI review is still being checked.', detail);
-            if (retry) retry.hidden = true;
+            if (retry) retry.hidden = !retryWasVisible;
             if (reload) {
                 reload.textContent = 'Check review status';
                 reload.hidden = false;
@@ -142,6 +144,40 @@
             window.location.reload();
         }
 
+        function reloadForPreparedAnswers(result) {
+            var readyCount = Number(result.verified_answers);
+            if (!Number.isInteger(readyCount) || readyCount <= initialReadyAnswerCount) return;
+
+            // Reload once per saved answer count. A stale cached page may still
+            // report the old count after reload, so remember what was seen.
+            var key = 'speakready:review-answers:' + statusUrl.pathname;
+            var seenCount = 0;
+            var persisted = false;
+            try {
+                seenCount = Math.max(seenCount, Number(window.sessionStorage.getItem(key)) || 0);
+                window.sessionStorage.setItem(key, String(readyCount));
+                persisted = true;
+            } catch (_) { /* History state is a fallback when storage is disabled. */ }
+            try {
+                var state = window.history.state || {};
+                seenCount = Math.max(seenCount, Number(state[key]) || 0);
+                var updated = Object.assign({}, state);
+                updated[key] = readyCount;
+                window.history.replaceState(updated, '', window.location.href);
+                persisted = true;
+            } catch (_) { /* A manual reload is available if neither guard works. */ }
+
+            if (persisted && seenCount < readyCount) {
+                stop();
+                window.location.reload();
+                return;
+            }
+            if (reload) {
+                reload.textContent = 'Show new AI feedback';
+                reload.hidden = false;
+            }
+        }
+
         function applyStatus(result) {
             if (!result || !['pending', 'processing', 'verified', 'failed'].includes(result.status)) {
                 throw new Error('Invalid review status');
@@ -155,9 +191,12 @@
             } else {
                 showPanel();
                 setText('Your AI answer reviews are being prepared.', detail || 'Your interview is complete. This page updates when provider feedback passes validation.');
+                if (retry) retry.hidden = true;
+                if (reload) reload.hidden = true;
                 var delay = Number(result.retry_after_ms);
                 nextDelay = Number.isFinite(delay) ? Math.max(2000, Math.min(15000, delay)) : 2000;
             }
+            if (result.status !== 'verified') reloadForPreparedAnswers(result);
         }
 
         async function poll() {
@@ -210,10 +249,10 @@
         if (panel.dataset.reviewStatus === 'failed') {
             var initialDetail = message ? message.textContent.trim() : '';
             offerRetry(initialDetail || 'The providers could not complete a validated review. Your answers remain saved; request another attempt below.');
-            return;
+        } else {
+            showPanel();
+            if (retry) retry.hidden = true;
         }
-        showPanel();
-        if (retry) retry.hidden = true;
         document.addEventListener('visibilitychange', resume);
         window.addEventListener('online', resume);
         window.addEventListener('offline', resume);

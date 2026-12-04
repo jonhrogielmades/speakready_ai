@@ -115,7 +115,10 @@ class PruneExpiredData extends Command
     {
         $cleanup = app(VoiceRecordingCleanupService::class);
         $cleanup->delete(
-            $cleanup->interviewRecordings($sessionIds),
+            array_merge(
+                $cleanup->interviewRecordings($sessionIds),
+                $cleanup->reviewVideos($sessionIds)
+            ),
             'privacy_prune_interview_sessions'
         );
     }

@@ -56,6 +56,7 @@ class InterviewAnswer extends Model
         'audit_status',
         'flagged_reason',
         'star_analysis',
+        'star_self_assessment',
         'recommendation_text',
         'evidence_map',
         'rubric_level',
@@ -65,6 +66,7 @@ class InterviewAnswer extends Model
 
     protected $casts = [
         'star_analysis' => 'array',
+        'star_self_assessment' => 'array',
         'transcript_timeline' => 'array',
         'answer_integrity_flags' => 'array',
         'observation_data' => 'array',

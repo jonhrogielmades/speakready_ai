@@ -130,6 +130,18 @@
  </div>
  </div>
  @endif
+
+ @if(($sessionRecord->status ?? null) === 'completed' && \App\Services\QuestionIntentService::starApplicable($answer->question))
+ @include('shared.partials.interview-star-self-assessment', ['answer' => $answer])
+ @endif
+
+ @if(($sessionRecord->status ?? null) === 'completed' && trim((string) ($answer->question->exemplar_answer ?? '')) !== '')
+ <section class="mt-3 p-3" style="background:var(--sf);border:1px solid var(--bd);border-radius:12px;">
+ <h6 style="color:var(--tx3);font-size:.8rem;text-transform:uppercase;">Question bank model exemplar</h6>
+ <p style="color:var(--tx);font-size:.9rem;white-space:pre-wrap;margin:0;">{{ $answer->question->exemplar_answer }}</p>
+ <small style="color:var(--tx3);">Illustrative answer for practice. It is separate from your answer and was not used as evidence of what you said.</small>
+ </section>
+ @endif
 </div>
 
 @once

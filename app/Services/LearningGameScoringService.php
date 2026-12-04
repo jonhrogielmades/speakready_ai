@@ -74,13 +74,16 @@ class LearningGameScoringService
 
         $wordCount = TranscriptService::wordCount($answerText);
         $sentenceCount = max(1, preg_match_all('/[.!?]+/', $answerText) ?: 1);
-        $fillerCount = preg_match_all('/\b(um|uh|like|you know|basically|actually|literally|sort of|kind of)\b/i', $answerText) ?: 0;
+        $fillerCount = TranscriptService::countFillerWords($answerText);
         $fillerPenalty = min(18, $fillerCount * 4);
         $bannedHits = $this->bannedWordHits($answerText, (string) ($level->banned_words ?? ''));
 
         $criteriaScore = $this->criteriaScore($answerText, $level->guidance_checklist ?? []);
         $starApplicable = $this->starIsApplicable($answer, $level);
         $starScore = $starApplicable ? $this->starScore($answerText) : 0;
+        $starSelfAssessment = $starApplicable
+            ? StarSelfAssessmentService::review((array) ($answer['star_self_assessment'] ?? []), $answerText)
+            : null;
         $keywordScore = $this->keywordOverlapScore($answerText, implode(' ', array_filter([
             $questionText,
             $level->skill_focus,
@@ -173,6 +176,7 @@ class LearningGameScoringService
             'banned_words' => $bannedHits,
             'goal_notes' => implode(' ', $goalNotes),
             'star_applicable' => $starApplicable,
+            'star_self_assessment' => $starSelfAssessment,
             'scorecard_feedback' => $this->feedbackForMetric($lowestMetric, (int) $metricScores[$lowestMetric], $score),
             'weakest_metric' => $lowestMetric,
             'evidence_flags' => [

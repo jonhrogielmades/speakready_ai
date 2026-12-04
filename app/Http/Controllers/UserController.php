@@ -910,7 +910,7 @@ class UserController extends Controller
  // become stale after an answer edit. The persisted provider evidence decides.
  $needsReview = $reviewService->shouldRefreshWithProvider($sessionRecord);
  $providerReviewStatus = $needsReview
- ? ($providerReviewStatus === 'verified' ? 'failed' : $providerReviewStatus)
+ ? $this->displayedReviewStatus($sessionRecord, $providerReviewStatus)
  : 'verified';
  }
 
@@ -938,20 +938,53 @@ class UserController extends Controller
  $status = in_array($savedStatus, ['pending', 'processing', 'verified', 'failed'], true)
  ? $savedStatus : 'failed';
  $needsReview = $reviewService->shouldRefreshWithProvider($session);
- $status = $needsReview ? ($status === 'verified' ? 'failed' : $status) : 'verified';
+ $status = $needsReview ? $this->displayedReviewStatus($session, $status) : 'verified';
  $response = ['status' => $status, 'retry_after_ms' => 2000];
  if (in_array($status, ['pending', 'processing', 'failed'], true)) {
  $progress = $preparedReviewService->progressForSession($session);
- if ($progress['total'] > 0 && ($progress['verified'] > 0 || $progress['processing'] > 0)) {
- $response['message'] = $status === 'failed' && $progress['verified'] > 0
- ? "Provider AI feedback for {$progress['verified']} of {$progress['total']} answers is available below. Retry the final AI summary."
- : ($progress['verified'] === $progress['total']
+ $visibleAnswers = count($preparedReviewService->currentVisibleReviewsForSession($session));
+ $response['verified_answers'] = $visibleAnswers;
+ $response['total_answers'] = $progress['total'];
+ if ($status === 'failed') {
+ $response['message'] = $visibleAnswers > 0
+ ? "Provider AI feedback for {$visibleAnswers} of {$progress['total']} answers is available below. Retry the final AI summary."
+ : 'The AI review did not finish. Retry it below.';
+ } elseif ($progress['total'] > 0 && ($visibleAnswers > 0 || $progress['processing'] > 0)) {
+ $response['message'] = $visibleAnswers === $progress['total']
  ? 'All answer reviews are ready. Preparing your final AI review.'
- : "AI feedback prepared for {$progress['verified']} of {$progress['total']} answers. Reviewing the rest now.");
+ : "AI feedback prepared for {$visibleAnswers} of {$progress['total']} answers. Reviewing the rest now.";
  }
  }
  return response()->json($response)
  ->header('Cache-Control', 'no-store, private');
+ }
+
+ private function displayedReviewStatus(InterviewSession $session, string $status): string
+ {
+ if ($status === 'verified') {
+ return 'failed';
+ }
+ if ($this->staleProcessingReview($session)) {
+ return 'failed';
+ }
+ if ($status === 'pending' && $session->updated_at?->lte(now()->subMinutes(3))
+ && ! Cache::has('feedback-answer-initial-preparation:'.$session->id)
+ && ! Cache::has('feedback-answer-recovery-wait:'.$session->id)) {
+ return 'failed';
+ }
+
+ return $status;
+ }
+
+ private function staleProcessingReview(InterviewSession $session): bool
+ {
+ if ($session->feedback_status !== 'processing') {
+ return false;
+ }
+ $cutoff = now()->subMinutes(5);
+
+ return $session->feedback_started_at?->lte($cutoff)
+ || ($session->feedback_started_at === null && $session->updated_at?->lte($cutoff));
  }
 
  public function refreshReview($id, DetailedFeedbackReviewService $reviewService)
@@ -970,7 +1003,7 @@ class UserController extends Controller
  if (! $reviewService->shouldRefreshWithProvider($session)) {
  return redirect()->route('user.review', $session)->with('success', 'Your AI review is already ready.');
  }
- if ($session->feedback_status === 'processing') {
+ if ($session->feedback_status === 'processing' && ! $this->staleProcessingReview($session)) {
  return redirect()->route('user.review', $session)->with('success', 'Your AI review is already running. This page will update automatically.');
  }
  $retryKey = 'feedback-review-manual-retry:'.$session->id;
@@ -982,10 +1015,25 @@ class UserController extends Controller
  $claimed = InterviewSession::query()->whereKey($session->id)
  ->where('status', 'completed')
  ->where('feedback_status', $session->feedback_status)
+ ->when(
+ $session->feedback_processing_token !== null,
+ fn ($query) => $query->where('feedback_processing_token', $session->feedback_processing_token),
+ fn ($query) => $query->whereNull('feedback_processing_token')
+ )
+ ->when($session->feedback_status === 'processing', function ($query): void {
+ $cutoff = now()->subMinutes(5);
+ $query->where(function ($stale) use ($cutoff): void {
+ $stale->where('feedback_started_at', '<=', $cutoff)
+ ->orWhere(fn ($missingStart) => $missingStart->whereNull('feedback_started_at')
+ ->where('updated_at', '<=', $cutoff));
+ });
+ })
  ->update([
  'feedback_status' => 'pending',
  'feedback_failure_code' => null,
  'feedback_processing_token' => $claimToken,
+ 'feedback_started_at' => null,
+ 'updated_at' => now(),
  ]);
  if ($claimed !== 1) {
  Cache::forget($retryKey);
@@ -1022,7 +1070,10 @@ class UserController extends Controller
  ->findOrFail($id);
 
  $sessionDate = $sessionRecord->created_at? $sessionRecord->created_at->format('M d, Y'): 'selected date';
- $recordings = $recordingCleanup->interviewRecordings([(int) $sessionRecord->id]);
+  $recordings = array_merge(
+  $recordingCleanup->interviewRecordings([(int) $sessionRecord->id]),
+  $recordingCleanup->reviewVideos([(int) $sessionRecord->id])
+  );
 
  DB::transaction(function () use ($sessionRecord, $user) {
  if ((int) session('active_interview_id') === (int) $sessionRecord->id) {
@@ -1069,7 +1120,10 @@ class UserController extends Controller
  ->pluck('id')
  ->map(fn ($id): int => (int) $id)
  ->all();
- $recordings = $recordingCleanup->interviewRecordings($sessionIds);
+  $recordings = array_merge(
+  $recordingCleanup->interviewRecordings($sessionIds),
+  $recordingCleanup->reviewVideos($sessionIds)
+  );
 
  DB::transaction(function () use ($user, $sessionIds) {
  Question::whereIn('interview_session_id', $sessionIds)->delete();

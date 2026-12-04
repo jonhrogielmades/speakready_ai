@@ -206,6 +206,7 @@
  <span>Speed <strong id="vaWpm">0</strong> wpm</span>
  <span>Filler words <strong id="vaFillers">0</strong></span>
  </div>
+  @include('shared.user.star-self-assessment')
  <details class="game-session-notes">
  <summary>Session notes</summary>
  <label for="sessionNotes" class="visually-hidden">Session notes</label>
@@ -300,6 +301,7 @@
 
  return [
  'text' => $answer &&! $answer->is_skipped? (string) ($answer->answer_text?? ''): '',
+ 'star_self_assessment' => (array) ($answer?->star_self_assessment?? []),
  'is_skipped' => (bool) ($answer?->is_skipped?? false),
  'wpm' => (int) ($answer?->wpm?? 0),
  'voice_duration' => (int) ($answer?->voice_duration?? 0),
@@ -311,6 +313,7 @@
  'has_voice_recording' => trim((string) ($answer?->voice_recording_path?? ''))!== '',
  ];
  })->values();
+ $starQuestionFlags = $questions->map(fn ($question) => \App\Services\QuestionIntentService::starApplicable(['question' => $question->question_text]))->values();
  if (($sessionDraft['draft_text']?? '') !== '' && ! $answersByIndex->has((int) ($sessionDraft['draft_question_index']?? -1))) {
  $draftIndex = (int) $sessionDraft['draft_question_index'];
  $initialAnswersData = $initialAnswersData->map(function (array $data, int $index) use ($draftIndex, $sessionDraft): array {
@@ -352,6 +355,31 @@ const gameVoiceAudioBitsPerSecond = {{ max(64000, min(256000, (int) config('serv
  
  // Answers state
  let answersData = @json($initialAnswersData);
+ const starQuestionFlags = @json($starQuestionFlags);
+
+ function restoreStarSelfAssessment(index) {
+ const fieldset = document.getElementById('gameStarSelfAssessment');
+ if (!fieldset) return;
+ fieldset.hidden = !Boolean(starQuestionFlags[index]);
+ const selected = answersData[index]?.star_self_assessment || {};
+ fieldset.querySelectorAll('input[data-star-part]').forEach(input => {
+ input.checked = Boolean(selected[input.dataset.starPart]);
+ });
+ }
+
+ function captureStarSelfAssessment() {
+ const fieldset = document.getElementById('gameStarSelfAssessment');
+ if (!fieldset || fieldset.hidden || !answersData[currentQIdx]) return;
+ const selected = {};
+ fieldset.querySelectorAll('input[data-star-part]').forEach(input => {
+ selected[input.dataset.starPart] = input.checked;
+ });
+ answersData[currentQIdx].star_self_assessment = selected;
+ scheduleAutoSaveState();
+ }
+ document.querySelectorAll('#gameStarSelfAssessment input[data-star-part]').forEach(input => {
+ input.addEventListener('change', captureStarSelfAssessment);
+ });
 
  // Voice state and optional, non-scoring body-language state
  let recognition = null;
@@ -2077,6 +2105,7 @@ saveGameStateOnPageHide();
 
  // Restore answer state if navigated back
  document.getElementById('answerTextarea').value = answersData[idx].text;
+ restoreStarSelfAssessment(idx);
  resetSpeechRecognitionBufferFromTextarea();
  setTranscriptionStatus('');
  refreshGameVoiceSessionForQuestion(idx);
@@ -2841,6 +2870,12 @@ function updateGameTimerDisplay() {
  formData.append('game_session_id', gameSessionId);
  formData.append('question_index', currentQIdx);
  formData.append('answer_text', answersData[currentQIdx].text);
+ if (starQuestionFlags[currentQIdx]) {
+ const selected = answersData[currentQIdx].star_self_assessment || {};
+ ['situation', 'task', 'action', 'result'].forEach(part => {
+ formData.append(`star_self_assessment[${part}]`, selected[part] ? '1' : '0');
+ });
+ }
  formData.append('is_skipped', isSkipped);
  formData.append('response_mode', responseMode);
  formData.append('wpm', answersData[currentQIdx].wpm);

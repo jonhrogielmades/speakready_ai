@@ -1718,7 +1718,8 @@ class InterviewSecurityTest extends TestCase
                 'transcript' => 'AI final full recording transcript.',
                 'transcription_source' => 'openai',
                 'transcription_status' => 'transcribed',
-            ]);
+            ])
+            ->assertJsonStructure(['transcription_proof', 'recording_reference']);
 
         $this->assertSame('local partial duplicate transcript', $response->json('pronunciation_analysis.asr.transcript'));
     }

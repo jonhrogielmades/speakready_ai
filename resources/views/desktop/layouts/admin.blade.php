@@ -170,6 +170,7 @@
 
                <div class="db-nav-section">Interview Monitoring</div>
                <a href="{{ route('admin.sessions.index') }}" class="db-nl db-nav-indigo {{ request()->routeIs('admin.sessions.*') ? 'active' : '' }}" title="Session Monitoring"><i class="fa-solid fa-video"></i><span class="db-nav-label">Session Monitoring</span></a>
+               <a href="{{ route('admin.cohorts.index') }}" class="db-nl db-nav-indigo {{ request()->routeIs('admin.cohorts.*') ? 'active' : '' }}" title="Cohort Assessments"><i class="fa-solid fa-graduation-cap"></i><span class="db-nav-label">Cohort Assessments</span></a>
                <a href="{{ route('admin.feedback.index') }}" class="db-nl db-nav-emerald {{ request()->routeIs('admin.feedback.*') ? 'active' : '' }}" title="Feedback Audit"><i class="fa-solid fa-clipboard-check"></i><span class="db-nav-label">Feedback Audit</span></a>
 
                <div class="db-nav-section">Communications</div>

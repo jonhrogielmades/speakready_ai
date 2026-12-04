@@ -42,6 +42,7 @@ function harness(options = {}) {
         dataset: {
             reviewStatus: options.status || 'processing',
             reviewStatusUrl: options.url || '/session/42/review/status',
+            readyAnswerCount: String(options.readyAnswerCount ?? 0),
         },
         setAttribute() {},
         querySelector(selector) { return elements[selector] || null; },
@@ -120,11 +121,18 @@ test('desktop and mobile show shared review progress and preserve the manual POS
     assert.match(view, /data-detailed-review-status data-review-status-url=/);
     assert.match(view, /method="POST" action="{{ route\('user\.review\.refresh', \$sessionRecord\) }}" data-review-retry @if\(\$providerReviewCanContinue\) hidden @endif/);
     assert.match(view, /role="status" aria-live="polite" aria-atomic="true"/);
-    assert.match(view, /detailed-review-status\.js\?v=6/);
+    assert.match(view, /data-ready-answer-count="{{ \$preparedAnswerCount }}"/);
+    assert.match(view, /detailed-review-status\.js\?v=7/);
     for (const layout of ['desktop', 'mobile']) {
         const wrapper = readFileSync(join(root, `resources/views/${layout}/user/review.blade.php`), 'utf8');
         assert.match(wrapper, /@include\('shared\.user\.review-content'/);
     }
+});
+
+test('a verified AI review labels a missing score without saying it is pending', () => {
+    const view = readFileSync(join(root, 'resources/views/shared/user/ai-feedback-review.blade.php'), 'utf8');
+    assert.match(view, /\$score === null \? 'Not scored' : \$score\.'%'/);
+    assert.doesNotMatch(view, /\$score === null \? 'Pending'/);
 });
 
 test('does nothing when there are no pending provider reviews', async () => {
@@ -159,6 +167,40 @@ test('reads status without mutations and refreshes automatically after processin
     assert.equal(ui.requests.length, 3);
 });
 
+test('reloads when new saved AI answer feedback is ready', async () => {
+    const storage = new Map();
+    const first = harness({ storage, responses: [{ status: 'processing', verified_answers: 1, total_answers: 3 }] });
+    await first.advance(0);
+    assert.equal(first.reloads, 1);
+    assert.equal(first.requests.length, 1);
+
+    const second = harness({ storage, readyAnswerCount: 1, responses: [{ status: 'processing', verified_answers: 1, total_answers: 3 }] });
+    await second.advance(0);
+    assert.equal(second.reloads, 0);
+    assert.equal(second.reload.hidden, true);
+});
+
+test('a stale page offers a manual reload without looping when answer feedback is ready', async () => {
+    const storage = new Map();
+    const first = harness({ storage, responses: [{ status: 'processing', verified_answers: 1 }] });
+    await first.advance(0);
+    const second = harness({ storage, responses: [{ status: 'failed', verified_answers: 1 }, { status: 'failed', verified_answers: 1 }] });
+    await second.advance(0);
+    assert.equal(first.reloads, 1);
+    assert.equal(second.reloads, 0);
+    assert.equal(second.reload.hidden, false);
+    assert.equal(second.reload.textContent, 'Show new AI feedback');
+    await second.advance(15000);
+    assert.equal(second.reload.hidden, false);
+    assert.equal(second.retry.hidden, false);
+});
+
+test('shows saved answer feedback even when the final AI summary failed', async () => {
+    const ui = harness({ responses: [{ status: 'failed', verified_answers: 1 }] });
+    await ui.advance(0);
+    assert.equal(ui.reloads, 1);
+});
+
 test('a stale page cannot enter an automatic reload loop', async () => {
     const storage = new Map();
     const first = harness({ storage, responses: [{ status: 'verified' }] });
@@ -191,19 +233,32 @@ test('falls back to an explicit reload if persistent guards are unavailable', as
     assert.equal(ui.reload.hidden, false);
 });
 
-test('an initial failed review shows manual retry without polling', async () => {
-    const ui = harness({ status: 'failed' });
-    await ui.advance(180000);
-    assert.equal(ui.requests.length, 0);
+test('an initial failed review keeps retry available and checks for recovery', async () => {
+    const ui = harness({ status: 'failed', responses: [{ status: 'failed' }, { status: 'verified' }] });
+    await ui.advance(0);
+    assert.equal(ui.requests.length, 1);
     assert.equal(ui.retry.hidden, false);
+    await ui.advance(15000);
+    assert.equal(ui.reloads, 1);
 });
 
-test('a failed result ends polling and shows the message as plain text', async () => {
-    const ui = harness({ responses: [{ status: 'failed', message: '<img src=x onerror=alert(1)>' }] });
-    await ui.advance(180000);
+test('a failed result keeps checking and shows the message as plain text', async () => {
+    const ui = harness({ responses: [{ status: 'failed', message: '<img src=x onerror=alert(1)>' }, { status: 'verified' }] });
+    await ui.advance(0);
     assert.equal(ui.requests.length, 1);
     assert.equal(ui.retry.hidden, false);
     assert.equal(ui.detail.textContent, '<img src=x onerror=alert(1)>');
+    await ui.advance(15000);
+    assert.equal(ui.reloads, 1);
+});
+
+test('recovered processing hides Retry while continuing status checks', async () => {
+    const ui = harness({ responses: [{ status: 'failed' }, { status: 'processing' }] });
+    await ui.advance(0);
+    assert.equal(ui.retry.hidden, false);
+    await ui.advance(15000);
+    assert.equal(ui.retry.hidden, true);
+    assert.equal(ui.requests.length, 2);
 });
 
 test('pauses on hidden pages and offline, resumes when visible and online', async () => {

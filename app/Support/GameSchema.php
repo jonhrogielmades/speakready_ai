@@ -257,6 +257,7 @@ class GameSchema
  $table->unsignedInteger('question_index');
  $table->text('question_text');
  $table->text('answer_text')->nullable();
+  $table->json('star_self_assessment')->nullable();
  $table->text('delivery_transcript')->nullable();
  $table->boolean('is_skipped')->default(false);
  $table->string('response_mode')->default('hybrid');
@@ -310,6 +311,9 @@ class GameSchema
  }
  if (self::isMissing($missing, 'answer_text')) {
  $table->text('answer_text')->nullable();
+ }
+ if (self::isMissing($missing, 'star_self_assessment')) {
+ $table->json('star_self_assessment')->nullable();
  }
  if (self::isMissing($missing, 'delivery_transcript')) {
  $table->text('delivery_transcript')->nullable();
@@ -501,6 +505,7 @@ class GameSchema
  'question_index',
  'question_text',
  'answer_text',
+ 'star_self_assessment',
  'delivery_transcript',
  'is_skipped',
  'response_mode',

@@ -230,7 +230,7 @@ class QuestionRecommendationPipelineTest extends TestCase
  $this->assertContains('embedding_index_quality_gate_failed', $quality['reasons']);
  }
 
- public function test_mock_interview_setup_defers_source_backed_questions_until_after_opening(): void
+ public function test_mock_interview_setup_generates_selected_questions_from_provider_after_opening(): void
  {
  Storage::fake('datasets');
 
@@ -275,11 +275,19 @@ class QuestionRecommendationPipelineTest extends TestCase
   'status' => 'active',
   'is_primary' => true,
  ]);
- Http::fake(['api.openai.com/*' => Http::response([
-  'choices' => [['message' => [
-   'content' => 'Hi, nice to meet you. I will be your AI interviewer for the HR Specialist interview. Tell me about yourself.',
-  ]]],
- ])]);
+ $generatedQuestions = [
+  'Tell me about a time you resolved an employee conflict as an HR Specialist?',
+  'Tell me about a time you explained a difficult policy to employees as an HR Specialist?',
+  'Tell me about a time you improved onboarding for a new employee as an HR Specialist?',
+ ];
+ Http::fake(['api.openai.com/*' => function ($request) use ($generatedQuestions) {
+  $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+  $content = str_contains($prompt, 'Generate 3 mock interview questions')
+   ? json_encode(['questions' => $generatedQuestions])
+   : 'Hi, nice to meet you. I will be your AI interviewer for the HR Specialist interview. Tell me about yourself.';
+
+  return Http::response(['choices' => [['message' => ['content' => $content]]]], 200);
+ }]);
 
  $this->actingAs($user)
  ->post(route('interview.start'), [
@@ -300,8 +308,19 @@ class QuestionRecommendationPipelineTest extends TestCase
  ->orderBy('id')
  ->get();
 
- $this->assertCount(1, $questions);
+ $this->assertCount(4, $questions);
  $this->assertSame('real_interview_opening', $questions->first()->source_type);
  $this->assertSame('Personal', $questions->first()->type);
+ $practiceQuestions = $questions->skip(1);
+ $this->assertEqualsCanonicalizing($generatedQuestions, $practiceQuestions->pluck('question_text')->all());
+ $this->assertTrue($practiceQuestions->every(fn (Question $question): bool => $question->source_type === 'ai_generated' && $question->ai_provider === 'openai' && $question->type === 'Behavioral'));
+ foreach ($practiceQuestions as $question) {
+  $this->assertDatabaseHas('questions', [
+   'interview_session_id' => null,
+   'category_id' => $category->id,
+   'question_text' => $question->question_text,
+   'source_type' => 'ai_generated',
+  ]);
+ }
  }
 }

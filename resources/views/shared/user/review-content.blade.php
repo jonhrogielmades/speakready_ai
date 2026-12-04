@@ -7,6 +7,7 @@
  $comparisonRows = $comparisonRows?? [];
  $preparedAnswerReviews = is_array($preparedAnswerReviews ?? null) ? $preparedAnswerReviews : [];
  $preparedAnswerCount = count($preparedAnswerReviews);
+ $firstPreparedAnswerId = $preparedAnswerCount > 0 ? (int) array_key_first($preparedAnswerReviews) : null;
  @endphp
  <!-- Feature 2 & 15: Header, Report Info, Export -->
  <div class="mb-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
@@ -28,6 +29,7 @@
  </div>
  </div>
  <div class="text-md-end d-flex gap-4 align-items-center flex-wrap mt-3 mt-md-0 feedback-report-header-actions">
+ <a href="{{ route('interview.human-review.owner', $sessionRecord) }}" class="btn btn-outline-primary">Peer and instructor review</a>
  <div class="dropdown mt-2 mt-md-0 d-flex w-100 w-md-auto feedback-report-actions">
  <button class="btn btn-outline-secondary dropdown-toggle flex-grow-1 flex-md-grow-0 btn-shine" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="border-color:var(--bd);color:var(--tx);border-radius:12px;font-weight:600;">
  <i class="fa-solid fa-download me-2"></i>Export
@@ -54,7 +56,7 @@
  $initialProviderReviewStatus = in_array($providerReviewStatus ?? null, ['pending', 'processing', 'failed'], true) ? $providerReviewStatus : 'pending';
  $providerReviewCanContinue = $initialProviderReviewStatus !== 'failed';
  @endphp
- <div class="alert mb-4" data-detailed-review-status data-review-status-url="{{ route('user.review.status', $sessionRecord) }}" data-review-status="{{ $initialProviderReviewStatus }}" style="background:rgba(14,165,233,.08);border:1px solid rgba(14,165,233,.24);color:var(--tx);border-radius:14px;overflow-wrap:anywhere;">
+ <div class="alert mb-4" data-detailed-review-status data-review-status-url="{{ route('user.review.status', $sessionRecord) }}" data-review-status="{{ $initialProviderReviewStatus }}" data-ready-answer-count="{{ $preparedAnswerCount }}" style="background:rgba(14,165,233,.08);border:1px solid rgba(14,165,233,.24);color:var(--tx);border-radius:14px;overflow-wrap:anywhere;">
  <div role="status" aria-live="polite" aria-atomic="true">
  <strong class="d-block mb-1" data-review-status-title>{{ $preparedAnswerCount > 0
  ? ($providerReviewCanContinue ? 'Your final AI review is being prepared.' : 'Your final AI review needs another attempt.')
@@ -76,7 +78,7 @@
  </div>
  @once
  @push('scripts')
- <script src="{{ asset('js/detailed-review-status.js?v=6') }}" defer></script>
+ <script src="{{ asset('js/detailed-review-status.js?v=7') }}" defer></script>
  @endpush
  @endonce
  @endif
@@ -90,6 +92,9 @@
  @endif
 
  @if($providerReviewVerified)
+  @if($sessionRecord->score?->overall_readiness_score !== null)
+  @include('shared.partials.formative-score-disclaimer')
+  @endif
  @if($sessionRecord->status === 'completed' && ! $sessionRecord->game_level_id)
  @include('shared.user.ai-feedback-review', ['report' => $report, 'sessionRecord' => $sessionRecord])
  @else
@@ -108,10 +113,11 @@
  @foreach($sessionRecord->answers as $index => $answer)
  @php
  $headerQuestionText = trim((string) ($answer->question->question_text?? ''));
+ $expandPreparedAnswer = $providerReviewPending && $firstPreparedAnswerId === (int) $answer->id;
  @endphp
  <div class="accordion-item premium-panel animate-fade-up answer-review-card" style="margin-bottom:20px;overflow:hidden; animation-delay: {{ 0.5 + ($loop->index * 0.1) }}s; transform: none; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.05), inset 0 1px 1px rgba(255, 255, 255, 0.05);">
  <h2 class="accordion-header" id="answer-heading-{{ $index }}">
- <button class="accordion-button collapsed answer-review-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#collapse{{ $index }}" aria-expanded="false" aria-controls="collapse{{ $index }}" style="background:transparent;color:var(--tx);box-shadow:none;padding:20px;">
+ <button class="accordion-button{{ $expandPreparedAnswer ? '' : ' collapsed' }} answer-review-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#collapse{{ $index }}" aria-expanded="{{ $expandPreparedAnswer ? 'true' : 'false' }}" aria-controls="collapse{{ $index }}" style="background:transparent;color:var(--tx);box-shadow:none;padding:20px;">
  <div class="d-flex align-items-center w-100 pe-3 answer-review-header">
  <span class="answer-review-title" style="font-size:1.1rem;">
  <strong>Question {{ $index + 1 }}</strong>
@@ -120,7 +126,7 @@
  </div>
  </button>
  </h2>
- <div id="collapse{{ $index }}" class="accordion-collapse collapse" aria-labelledby="answer-heading-{{ $index }}" data-bs-parent="#answersAccordion">
+ <div id="collapse{{ $index }}" class="accordion-collapse collapse{{ $expandPreparedAnswer ? ' show' : '' }}" aria-labelledby="answer-heading-{{ $index }}" data-bs-parent="#answersAccordion">
  <div class="accordion-body answer-review-body" style="border-top:1px solid var(--bd);padding:24px;">
  @include('shared.partials.review-answer-detail', [
  'answer' => $answer,

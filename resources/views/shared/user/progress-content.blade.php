@@ -39,7 +39,8 @@
  <path class="progress-art-sparks" d="M194 28l10-10m-6 30l14-2M24 59l-11-7m18 55l-14 3" stroke="#38BDF8" stroke-width="5" stroke-linecap="round" opacity=".55"/>
  </svg>
  </div>
- <div class="progress-summary-strip">
+  @include('shared.partials.formative-score-disclaimer')
+  <div class="progress-summary-strip">
  <!-- Readiness-first summary -->
  <div id="progress-stats" class="progress-stats-grid">
  <div class="progress-stat-cell animate-fade-up" style="animation-delay: 0.1s;">

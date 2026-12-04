@@ -86,6 +86,7 @@
  $oldInterviewerAvatar = $errors->any() ? old('interviewer_avatar') : null;
  $setupDefaults = [
  'difficulty' => old('difficulty', ''),
+ 'question_seniority' => old('question_seniority', 'all'),
  'num_questions' => (string) old('num_questions', ''),
  'time_limit' => (string) old('time_limit', ''),
  'interview_focus' => old('interview_focus', $selectedScenario['focus']?? ''),
@@ -122,7 +123,10 @@
  <h4 class="setup-hero-title text-gradient-primary">
  Interview Setup
  </h4>
- <p class="setup-hero-subtitle">Practice a role-focused mock interview with local HR screening, role-fit, and communication expectations.</p>
+  <p class="setup-hero-subtitle">A structured digital mock interview with audio feedback. Review answer quality and measured speaking delivery as practice signals.</p>
+  @if(\Illuminate\Support\Facades\Route::has('cohort.index'))
+  <a href="{{ route('cohort.index') }}" class="small">Graduating-student study: track your pre-test and post-test</a>
+  @endif
  </div>
  </div>
  <svg class="setup-hero-art" viewBox="0 0 220 150" aria-hidden="true" role="img">
@@ -157,7 +161,7 @@
  </div>
  @endif
 
- <form action="{{ route('interview.start') }}" method="POST" id="setupForm" novalidate data-sr-no-transition="true" data-setup-draft-key="{{ $interviewSetupDraftKey }}">
+  <form action="{{ route('interview.start') }}" method="POST" enctype="multipart/form-data" id="setupForm" novalidate data-sr-no-transition="true" data-setup-draft-key="{{ $interviewSetupDraftKey }}">
  @csrf
  <div class="row g-4">
  <!-- Left Column: Form Settings -->
@@ -267,6 +271,8 @@
  <div class="setup-inline-error" id="targetPositionError" role="alert" hidden>{{ $targetFieldCopy['required_message'] }}</div>
  </div>
 
+  @include('shared.partials.interview-cv-upload')
+
  <div class="setup-role-discovery-launch">
  <button type="button" class="setup-role-discovery-open" id="roleFinderOpenButton" data-bs-toggle="modal" data-bs-target="#roleFinderModal" aria-haspopup="dialog" aria-controls="roleFinderModal"><i class="fa-solid fa-compass" aria-hidden="true"></i> Help me find a role</button>
  </div>
@@ -321,6 +327,16 @@
  </label>
  </div>
  <div class="setup-inline-error" id="difficultyError" role="alert" hidden>Select a difficulty level.</div>
+
+ <div class="structure-select-wrap" style="margin:12px 0;">
+ <label class="olbl" for="questionSeniority">Question seniority</label>
+ <select class="oinp setup-input" name="question_seniority" id="questionSeniority">
+ @foreach(['all' => 'All levels', 'entry' => 'Entry', 'mid' => 'Mid', 'senior' => 'Senior'] as $value => $label)
+ <option value="{{ $value }}" @selected($setupDefaults['question_seniority'] === $value)>{{ $label }}</option>
+ @endforeach
+ </select>
+ <small class="text-muted">Practice questions are selected for this level when the question bank has matching metadata.</small>
+ </div>
 
  <div class="structure-select-grid">
  <div>

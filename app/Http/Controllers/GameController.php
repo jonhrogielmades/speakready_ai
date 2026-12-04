@@ -17,6 +17,8 @@ use App\Services\LearningGameFeedbackEnrichmentService;
 use App\Services\LearningGameScoringService;
 use App\Services\LearningGameCertificateService;
 use App\Services\LocalSpeechAssessmentService;
+use App\Services\QuestionIntentService;
+use App\Services\StarSelfAssessmentService;
 use App\Services\TranscriptService;
 use App\Services\VoiceTranscriptionProofService;
 use App\Support\GameSchema;
@@ -370,6 +372,11 @@ class GameController extends Controller
  'game_session_id' => 'required|exists:game_sessions,id',
  'question_index' => 'required|integer|min:0',
  'answer_text' => 'nullable|string|max:20000',
+  'star_self_assessment' => 'nullable|array',
+  'star_self_assessment.situation' => 'nullable|boolean',
+  'star_self_assessment.task' => 'nullable|boolean',
+  'star_self_assessment.action' => 'nullable|boolean',
+  'star_self_assessment.result' => 'nullable|boolean',
  'response_mode' => ['nullable', Rule::in(self::ACCEPTED_RESPONSE_MODES)],
  'is_skipped' => 'nullable',
  'elapsed_seconds' => 'nullable|integer|min:0|max:28800',
@@ -404,6 +411,9 @@ class GameController extends Controller
  }
 
  $isSkipped = filter_var($validated['is_skipped']?? false, FILTER_VALIDATE_BOOLEAN);
+ $starSelfAssessment = ! $isSkipped && QuestionIntentService::starApplicable(['question' => $questions[$questionIndex]])
+ ? StarSelfAssessmentService::normalize((array) ($validated['star_self_assessment']?? []))
+ : [];
  $responseMode = 'hybrid';
  $existingAnswer = GameAnswer::where('game_session_id', $gameSession->id)
  ->where('question_index', $questionIndex)
@@ -506,9 +516,7 @@ class GameController extends Controller
  $voiceDuration = $verifiedVoiceDuration;
  $metricText = $trustedTranscript !== ''? $trustedTranscript: '';
  $metricWordCount = $metricText !== ''? TranscriptService::wordCount($metricText): 0;
- $fillerWords = $metricText !== ''
- ? (preg_match_all('/\b(um|uh|like|you know|basically|actually|literally|sort of|kind of)\b/i', $metricText) ?: 0)
- : 0;
+ $fillerWords = $metricText !== ''? TranscriptService::countFillerWords($metricText): 0;
  $wpm = $hasVerifiedVoice
  ? (int) round(($metricWordCount / max(1, $verifiedVoiceDuration)) * 60)
  : 0;
@@ -548,6 +556,7 @@ class GameController extends Controller
  $answerText,
  $isSkipped,
  $responseMode,
+ $starSelfAssessment,
  $voiceUpload
  ): array {
  // Serialize all writes for a session.  Locking the parent row also makes
@@ -592,6 +601,7 @@ class GameController extends Controller
  [
  'question_text' => $questions[$questionIndex],
  'answer_text' => $answerText,
+  'star_self_assessment' => $starSelfAssessment,
  'delivery_transcript' => $deliveryTranscript,
  'is_skipped' => $isSkipped,
  'response_mode' => $responseMode,
@@ -1026,6 +1036,7 @@ class GameController extends Controller
  'question_index' => $index,
  'question' => $questionText,
  'answer' => $isSkipped? '(Skipped or no answer)': $scoringAnswer,
+ 'star_self_assessment' => (array) ($answer?->star_self_assessment?? []),
  'is_skipped' => $isSkipped,
  'response_mode' => $answer?->response_mode?? 'hybrid',
  'uses_asr_transcript' => $usesAsrTranscript,

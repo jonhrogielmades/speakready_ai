@@ -57,13 +57,16 @@ class SmokeDetailedFeedbackProviders extends Command
                 'max_attempts' => 2,
                 'http_attempts' => $answerOnly ? 1 : 2,
                 'retry_delay_ms' => $answerOnly ? 200 : 250,
-                'rejected_response_observer' => $showRejected && $answerOnly
-                    ? function (?array $candidate, array $errors, string $provider, int $attempt): void {
+                'rejected_response_observer' => $showRejected
+                    ? function (?array $candidate, array $errors, string $provider, int $attempt) use ($answerOnly): void {
                         $item = $candidate['per_question_feedback'][0] ?? null;
                         $fields = is_array($item) ? array_intersect_key($item, array_flip([
                             'star_method_score', 'ai_feedback', 'better_sample_answer',
                             'follow_up_question', 'coaching',
                         ])) : [];
+                        if (! $answerOnly) {
+                            $fields['session_feedback'] = $candidate['session_feedback'] ?? null;
+                        }
                         $this->line("Rejected {$provider} attempt {$attempt}: ".implode(' | ', $errors));
                         $this->line(mb_substr((string) json_encode($fields, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 0, 3500));
                     }

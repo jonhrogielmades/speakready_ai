@@ -30,6 +30,8 @@ class GenerateInterviewFeedback implements ShouldQueue
 
     private const RECOVERY_WAIT_MINUTES = 10;
 
+    private const INITIAL_PREPARATION_KEY_PREFIX = 'feedback-answer-initial-preparation:';
+
     public int $tries = 3;
 
     public int $timeout = 190;
@@ -108,15 +110,29 @@ class GenerateInterviewFeedback implements ShouldQueue
 
             $prepared = app(PreparedAnswerReviewService::class);
             $progress = $prepared->progressForSession($session);
-            $initialPreparationIsRunning = (int) $session->feedback_attempts === 0
-                && ($progress['verified'] > 0 || $progress['processing'] > 0)
-                && $prepared->hasPendingPreparationsForSession($session)
+            $preparedReviews = $prepared->preparedReviewsForSession($session);
+            $withinInitialGrace = (int) $session->feedback_attempts === 0
                 && $session->updated_at?->gte(now()->subSeconds(self::PREPARATION_GRACE_SECONDS));
+            if ($withinInitialGrace && $preparedReviews === null && $progress['total'] > 0
+                && $progress['failed'] === 0 && ! Cache::has($this->initialPreparationKey())) {
+                // A completed interview can reach this worker before any
+                // per-answer worker claims its queued jobs. Start missing
+                // focused reviews once, then give them a bounded head start.
+                $queued = $this->queueMissingAnswerReviews($session);
+                if ($queued['queued'] > 0 || $queued['active'] > 0) {
+                    Cache::put($this->initialPreparationKey(), true, now()->addSeconds(self::PREPARATION_GRACE_SECONDS));
+                }
+            }
+            $initialPreparationIsRunning = $withinInitialGrace
+                && $progress['failed'] === 0
+                && (Cache::has($this->initialPreparationKey())
+                    || (($progress['verified'] > 0 || $progress['processing'] > 0)
+                        && $prepared->hasPendingPreparationsForSession($session)));
             $recoveryIsRunning = (int) $session->feedback_attempts > 0
                 && Cache::has($this->recoveryWaitKey())
                 && ($progress['pending'] > 0 || $progress['processing'] > 0)
                 && $progress['failed'] === 0;
-            if ($prepared->preparedReviewsForSession($session) === null
+            if ($preparedReviews === null
                 && ($initialPreparationIsRunning || $recoveryIsRunning)) {
                 // Let in-flight answer reviews finish before requesting a full
                 // interview review. The first failed full review can also
@@ -255,6 +271,11 @@ class GenerateInterviewFeedback implements ShouldQueue
         return 'feedback-answer-recovery-wait:'.$this->sessionId;
     }
 
+    private function initialPreparationKey(): string
+    {
+        return self::INITIAL_PREPARATION_KEY_PREFIX.$this->sessionId;
+    }
+
     /** @return array{queued:int,active:int} */
     private function queueMissingAnswerReviews(InterviewSession $session): array
     {
@@ -319,6 +340,7 @@ class GenerateInterviewFeedback implements ShouldQueue
 
         try {
             Cache::forget($this->recoveryWaitKey());
+            Cache::forget($this->initialPreparationKey());
         } catch (Throwable $cacheError) {
             Log::warning('Verified interview review could not clear answer recovery wait.', [
                 'session_id' => $this->sessionId,
