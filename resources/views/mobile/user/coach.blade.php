@@ -193,11 +193,14 @@
     <script>
         let coachChatHistory = [];
         let currentConversationId = null;
+        let coachViewToken = 0;
+        let coachLoadingConversation = false;
         let coachReviewAnswerIdHandoff = null;
         let coachSelectedFiles = [];
         let coachSending = false;
         let coachVoiceRecognition = null;
         let coachVoiceActive = false;
+        let coachVoiceStarting = false;
         let coachVoiceBaseText = '';
         let coachVoiceFinalText = '';
         let coachVoiceInterimText = '';
@@ -323,21 +326,7 @@
             }
         }
 
-        function useCoachSuggestedPrompt(button) {
-            const input = document.getElementById('chatMsg');
-            if (!input) return;
-            if (coachVoiceActive || coachVoiceServerTranscribing) {
-                showCoachFeedback('Finish your voice prompt before choosing a suggestion.', 'info');
-                return;
-            }
-
-            const prompt = button.textContent.trim();
-            const draft = input.value.trimEnd();
-            input.value = draft ? `${draft}\n${prompt}` : prompt;
-            handleCoachMessageInput(input);
-            input.focus();
-            input.setSelectionRange(input.value.length, input.value.length);
-        }
+        @include('shared.user.coach-suggested-prompts-script')
 
         function setCoachVoiceServerTranscribing(isTranscribing) {
             coachVoiceServerTranscribing = isTranscribing;
@@ -966,7 +955,11 @@
         }
 
         async function startCoachVoicePrompt() {
-            if (coachSending || coachVoiceActive || coachVoiceServerTranscribing) return;
+            if (coachLoadingConversation) {
+                showCoachFeedback('Wait for the conversation to load before recording.', 'info');
+                return;
+            }
+            if (coachSending || coachVoiceActive || coachVoiceStarting || coachVoiceServerTranscribing) return;
 
             if (!coachVoicePromptSupported()) {
                 initializeCoachVoicePrompt();
@@ -979,6 +972,7 @@
             coachVoiceFinalText = '';
             coachVoiceInterimText = '';
             coachVoiceStopRequested = false;
+            coachVoiceStarting = true;
             let recordingStarted = false;
             let recognitionStarted = false;
 
@@ -1001,12 +995,14 @@
             }
 
             if (!recordingStarted && !recognitionStarted) {
+                coachVoiceStarting = false;
                 setCoachVoiceState(false);
                 setCoachVoiceTranscriptStatus('Microphone unavailable', 'error');
                 showCoachFeedback('Microphone transcription could not start. Check browser microphone permission and try again.', 'error');
                 return;
             }
 
+            coachVoiceStarting = false;
             setCoachVoiceState(true);
             setCoachVoiceTranscriptStatus('Listening...');
             showCoachFeedback(recordingStarted && !recognitionStarted
@@ -1276,6 +1272,14 @@
         }
 
         async function sendMsg() {
+            if (coachVoiceStarting) {
+                showCoachFeedback('Wait for the microphone to start before sending.', 'info');
+                return;
+            }
+            if (coachLoadingConversation) {
+                showCoachFeedback('Wait for the conversation to load before sending.', 'info');
+                return;
+            }
             if (coachVoiceActive) {
                 stopCoachVoicePrompt();
             }
@@ -1291,6 +1295,8 @@
             const files = coachSelectedFiles.slice();
             const displayText = text || (files.length ? 'Please review the attached interview file(s).' : '');
             if(!displayText || coachSending) return;
+            const sendViewToken = coachViewToken;
+            const suggestedTopicAtSend = coachSelectedSuggestedTopic(text);
             setCoachSending(true);
             showCoachFeedback('');
 
@@ -1338,11 +1344,17 @@
                     body: formData
                 });
                 const data = await coachJson(response, 'Could not send your message. Please try again.');
+                if (sendViewToken !== coachViewToken) {
+                    typing.classList.remove('d-flex');
+                    typing.classList.add('d-none');
+                    return;
+                }
                 const aiResponse = data.response;
                 coachReviewAnswerIdHandoff = null;
                 
                 if (data.conversation_id && !currentConversationId) {
                     currentConversationId = data.conversation_id;
+                    adoptCoachSuggestedConversation(data.conversation_id);
                     setCoachTitle(data.title || 'New Conversation');
                     syncCoachActionsMenu('add', { id: data.conversation_id, title: data.title || 'New Conversation' });
 
@@ -1373,6 +1385,9 @@
                     : displayText;
                 coachChatHistory.push({ role: 'user', content: historyContent });
                 coachChatHistory.push({ role: 'ai', content: aiResponse });
+                if (!ta.value.trim()) {
+                    syncCoachSuggestedPrompts(historyContent, data.response_quality?.request_focus_areas, suggestedTopicAtSend);
+                }
 
                 // Remove typing indicator
                 typing.classList.remove('d-flex');
@@ -1392,6 +1407,7 @@
                 box.insertBefore(aiMsgDiv, typing);
                 box.scrollTop = box.scrollHeight;
             } catch (error) {
+                if (sendViewToken !== coachViewToken) return;
                 console.error('Error:', error);
                 typing.classList.remove('d-flex');
                 typing.classList.add('d-none');
@@ -1536,15 +1552,20 @@
         }
         
         function newConversation(options = {}) {
-            if (coachVoiceActive) {
-                stopCoachVoicePrompt();
+            if (coachSending || coachVoiceActive || coachVoiceStarting || coachVoiceServerTranscribing) {
+                showCoachFeedback('Finish the current message or voice prompt before switching conversations.', 'info');
+                return;
             }
+            coachViewToken++;
+            coachLoadingConversation = false;
+            rememberCoachSuggestedDraft();
             coachReviewAnswerIdHandoff = null;
-            const shouldFocusInput = options.focusInput !== false;
+            const shouldFocusInput = options.focusInput === true;
 
             // Reset state
             coachChatHistory = [];
             currentConversationId = null;
+            resetCoachSuggestedPrompts();
             setCoachTitle('New conversation');
             showCoachFeedback('');
             resetCoachVoiceTranscript();
@@ -1561,6 +1582,7 @@
             const ta = document.getElementById('chatMsg');
             ta.value = '';
             resizeCoachTextarea(ta);
+            startCoachSuggestedDraft();
             if (shouldFocusInput) {
                 ta.focus();
             } else {
@@ -1571,13 +1593,18 @@
         }
 
         async function loadConversation(id) {
-            if (coachVoiceActive) {
-                stopCoachVoicePrompt();
+            if (coachSending || coachVoiceActive || coachVoiceStarting || coachVoiceServerTranscribing) {
+                showCoachFeedback('Finish the current message or voice prompt before switching conversations.', 'info');
+                return;
             }
+            const loadViewToken = ++coachViewToken;
+            coachLoadingConversation = true;
 
             try {
                 const response = await coachFetch(coachEndpoint('conversationUrl', @json(url('/coach/conversation'))) + '/' + encodeURIComponent(id));
                 const data = await coachJson(response, 'Failed to load conversation');
+                if (loadViewToken !== coachViewToken) return;
+                rememberCoachSuggestedDraft();
                 
                 // Update State
                 currentConversationId = data.conversation.id;
@@ -1627,11 +1654,23 @@
                     }
                     box.insertBefore(msgDiv, typing);
                 });
+                const lastUserMessage = [...data.conversation.messages].reverse().find(msg => msg.role === 'user');
+                const lastCoachMessage = [...data.conversation.messages].reverse().find(msg => msg.role === 'ai');
+                syncCoachSuggestedPrompts(
+                    lastUserMessage?.content || '',
+                    lastCoachMessage?.quality_metadata?.request_focus_areas,
+                    null,
+                    true
+                );
+                restoreCoachSuggestedDraft(id);
                 box.scrollTop = box.scrollHeight;
 
             } catch (error) {
+                if (loadViewToken !== coachViewToken) return;
                 console.error(error);
                 showCoachFeedback('Could not load conversation. Please try again.', 'error');
+            } finally {
+                if (loadViewToken === coachViewToken) coachLoadingConversation = false;
             }
         }
 
