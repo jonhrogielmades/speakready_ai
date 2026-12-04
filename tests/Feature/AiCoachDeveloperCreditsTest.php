@@ -99,7 +99,7 @@ class AiCoachDeveloperCreditsTest extends TestCase
             ->withHeader('User-Agent', $desktopUserAgent)
             ->get(route('user.coach'))
             ->assertOk()
-            ->assertSee('css/desktop/user/coach-2.css?v=28', false)
+            ->assertSee('css/desktop/user/coach-2.css?v=29', false)
             ->assertSee('data-transcribe-url=', false)
             ->assertSee('id="coachVoiceTranscriptPanel"', false)
             ->assertSee('function handleCoachTranscriptInput(textarea)', false)
@@ -113,7 +113,7 @@ class AiCoachDeveloperCreditsTest extends TestCase
             ->withHeader('User-Agent', $mobileUserAgent)
             ->get(route('user.coach'))
             ->assertOk()
-            ->assertSee('css/mobile/user/coach-2.css?v=30', false)
+            ->assertSee('css/mobile/user/coach-2.css?v=31', false)
             ->assertSee('data-transcribe-url=', false)
             ->assertSee('id="coachVoiceTranscriptPanel"', false)
             ->assertSee('function handleCoachTranscriptInput(textarea)', false)
@@ -148,7 +148,7 @@ class AiCoachDeveloperCreditsTest extends TestCase
 
         $response
             ->assertOk()
-            ->assertSee('css/mobile/user/coach-2.css?v=30', false)
+            ->assertSee('css/mobile/user/coach-2.css?v=31', false)
             ->assertSee('function newConversation(options = {})', false)
             ->assertSee('newConversation({ focusInput: false });', false)
             ->assertSee("document.body?.classList.remove('coach-input-focused', 'coach-keyboard-open');", false);
