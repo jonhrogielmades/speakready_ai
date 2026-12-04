@@ -96,18 +96,9 @@
             let currentTopic = null;
             let currentGroup = -1;
             let mode = 'starter';
-            let insertedText = null;
-            let insertedPrefix = '';
-            let insertedTopic = null;
             const drafts = new Map();
             let draftKey = 'new-0';
             let newDraftNumber = 0;
-
-            document.getElementById('chatMsg')?.addEventListener('input', () => {
-                insertedText = null;
-                insertedPrefix = '';
-                insertedTopic = null;
-            });
 
             function normalizeTopic(topic) {
                 const key = String(topic || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
@@ -171,8 +162,11 @@
 
             function use(button) {
                 const chip = button?.closest?.('.coach-prompt-chip');
-                const textarea = document.getElementById('chatMsg');
-                if (!chip || !textarea) return;
+                if (!chip) return;
+                if (coachSending || coachLoadingConversation || coachReviewPromptHandoffPending) {
+                    showCoachFeedback('Wait for the current message to finish before choosing a suggestion.', 'info');
+                    return;
+                }
                 if (coachVoiceStarting || coachVoiceServerTranscribing) {
                     showCoachFeedback('Wait for the voice prompt to finish before choosing a suggestion.', 'info');
                     return;
@@ -184,41 +178,15 @@
                 const prompt = chip.textContent.trim();
                 if (!prompt) return;
                 const topic = normalizeTopic(chip.dataset.coachTopic) || 'generic';
-                const previous = textarea.value;
-                const wasUntouchedSuggestion = insertedText !== null && previous === insertedText;
-                const draft = previous.replace(/\s+$/, '');
-                const prefix = wasUntouchedSuggestion
-                    ? insertedPrefix
-                    : (draft.trim() ? `${draft}\n\n` : '');
-                const next = `${prefix}${prompt}`;
-                const isMobile = document.body?.classList.contains('user-mobile-shell')
-                    || window.matchMedia('(max-width: 767.98px)').matches;
-
-                textarea.value = next;
-                insertedText = next;
-                insertedPrefix = prefix;
-                insertedTopic = topic;
-                handleCoachMessageInput(textarea);
                 showTopic(topic, prompt);
                 showCoachFeedback('');
-
-                if (!isMobile) {
-                    textarea.focus();
-                    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-                }
-            }
-
-            function selectedTopic(message) {
-                return insertedText !== null && String(message || '') === insertedText ? insertedTopic : null;
+                sendMsg({ suggestedPrompt: prompt, suggestedTopic: topic });
             }
 
             function reset() {
                 currentTopic = null;
                 currentGroup = -1;
                 mode = 'starter';
-                insertedText = null;
-                insertedPrefix = '';
-                insertedTopic = null;
                 render(starterPrompts, starterLabel);
             }
 
@@ -228,9 +196,6 @@
                     if (!String(message || '').trim()) return;
                 }
                 const topic = normalizeTopic(selected) || topicFromText(message) || focusTopic(focusAreas) || 'generic';
-                insertedText = null;
-                insertedPrefix = '';
-                insertedTopic = null;
                 if (mode === 'contextual' && currentTopic === topic && normalizeTopic(selected) === topic) return;
                 showTopic(topic);
             }
@@ -238,13 +203,7 @@
             function rememberDraft() {
                 const textarea = document.getElementById('chatMsg');
                 if (!textarea) return;
-                const untouched = insertedText !== null && textarea.value === insertedText;
-                drafts.set(draftKey, {
-                    value: textarea.value,
-                    insertedText: untouched ? insertedText : null,
-                    insertedPrefix: untouched ? insertedPrefix : '',
-                    insertedTopic: untouched ? insertedTopic : null
-                });
+                drafts.set(draftKey, textarea.value);
             }
 
             function restoreDraft(conversationId) {
@@ -252,18 +211,12 @@
                 const draft = drafts.get(draftKey);
                 const textarea = document.getElementById('chatMsg');
                 if (!textarea) return;
-                textarea.value = draft?.value || '';
-                insertedText = draft?.insertedText || null;
-                insertedPrefix = draft?.insertedPrefix || '';
-                insertedTopic = draft?.insertedTopic || null;
+                textarea.value = draft || '';
                 handleCoachMessageInput(textarea);
             }
 
             function startNewDraft() {
                 draftKey = `new-${++newDraftNumber}`;
-                insertedText = null;
-                insertedPrefix = '';
-                insertedTopic = null;
             }
 
             function adoptConversation(conversationId) {
@@ -271,7 +224,7 @@
                 rememberDraft();
             }
 
-            return { use, reset, sync, selectedTopic, rememberDraft, restoreDraft, startNewDraft, adoptConversation };
+            return { use, reset, sync, rememberDraft, restoreDraft, startNewDraft, adoptConversation };
         })();
 
         function useCoachSuggestedPrompt(button) {
@@ -284,10 +237,6 @@
 
         function syncCoachSuggestedPrompts(message, focusAreas = [], selectedTopic = null, reset = false) {
             coachSuggestedPrompts.sync(message, focusAreas, selectedTopic, reset);
-        }
-
-        function coachSelectedSuggestedTopic(message) {
-            return coachSuggestedPrompts.selectedTopic(message);
         }
 
         function rememberCoachSuggestedDraft() {

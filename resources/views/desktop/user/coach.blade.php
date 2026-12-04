@@ -159,6 +159,7 @@
         let coachViewToken = 0;
         let coachLoadingConversation = false;
         let coachReviewAnswerIdHandoff = null;
+        let coachReviewPromptHandoffPending = false;
         let coachSelectedFiles = [];
         let coachSending = false;
         let coachVoiceRecognition = null;
@@ -751,7 +752,7 @@
                 showCoachFeedback('Wait for the conversation to load before recording.', 'info');
                 return;
             }
-            if (coachSending || coachVoiceActive || coachVoiceStarting || coachVoiceServerTranscribing) return;
+            if (coachSending || coachVoiceActive || coachVoiceStarting || coachVoiceServerTranscribing || coachReviewPromptHandoffPending) return;
 
             if (!coachVoicePromptSupported()) {
                 initializeCoachVoicePrompt();
@@ -1057,10 +1058,19 @@
             input.value = prompt;
             resizeCoachTextarea(input);
             showCoachFeedback('Sending your saved answer to AI Coach...', 'info');
-            window.setTimeout(() => sendMsg(), 80);
+            coachReviewPromptHandoffPending = true;
+            window.setTimeout(() => {
+                coachReviewPromptHandoffPending = false;
+                sendMsg();
+            }, 80);
         }
 
-        async function sendMsg() {
+        async function sendMsg(options = {}) {
+            const isSuggestedPrompt = typeof options.suggestedPrompt === 'string';
+            if (coachReviewPromptHandoffPending) {
+                showCoachFeedback('Sending your saved answer to AI Coach...', 'info');
+                return;
+            }
             if (coachVoiceStarting) {
                 showCoachFeedback('Wait for the microphone to start before sending.', 'info');
                 return;
@@ -1070,6 +1080,10 @@
                 return;
             }
             if (coachVoiceActive) {
+                if (isSuggestedPrompt) {
+                    showCoachFeedback('Stop the voice recording before choosing a suggestion.', 'info');
+                    return;
+                }
                 stopCoachVoicePrompt();
             }
 
@@ -1080,12 +1094,12 @@
 
             const ta = document.getElementById('chatMsg');
             const box = document.getElementById('chatBox');
-            const text = ta.value.trim();
-            const files = coachSelectedFiles.slice();
+            const text = isSuggestedPrompt ? options.suggestedPrompt.trim() : ta.value.trim();
+            const files = isSuggestedPrompt ? [] : coachSelectedFiles.slice();
             const displayText = text || (files.length ? 'Please review the attached interview file(s).' : '');
             if(!displayText || coachSending) return;
             const sendViewToken = coachViewToken;
-            const suggestedTopicAtSend = coachSelectedSuggestedTopic(text);
+            const suggestedTopicAtSend = isSuggestedPrompt ? options.suggestedTopic : null;
             setCoachSending(true);
             showCoachFeedback('');
 
@@ -1104,10 +1118,12 @@
             `;
             box.insertBefore(userMsgDiv, document.getElementById('typingIndicator'));
             
-            ta.value = '';
-            ta.style.height = '';
-            resetCoachVoiceTranscript();
-            clearCoachAttachments();
+            if (!isSuggestedPrompt) {
+                ta.value = '';
+                ta.style.height = '';
+                resetCoachVoiceTranscript();
+                clearCoachAttachments();
+            }
             box.scrollTop = box.scrollHeight;
             
             // Show typing
@@ -1123,7 +1139,7 @@
                 if (currentConversationId) {
                     formData.append('conversation_id', currentConversationId);
                 }
-                if (coachReviewAnswerIdHandoff) {
+                if (coachReviewAnswerIdHandoff && !isSuggestedPrompt) {
                     formData.append('review_answer_id', coachReviewAnswerIdHandoff);
                 }
                 files.forEach(file => formData.append('coach_attachments[]', file));
@@ -1139,7 +1155,7 @@
                     return;
                 }
                 const aiResponse = data.response;
-                coachReviewAnswerIdHandoff = null;
+                if (!isSuggestedPrompt) coachReviewAnswerIdHandoff = null;
                 
                 if (data.conversation_id && !currentConversationId) {
                     currentConversationId = data.conversation_id;
@@ -1212,14 +1228,16 @@
                 `;
                 box.insertBefore(errorMsgDiv, typing);
                 box.scrollTop = box.scrollHeight;
-                if (!ta.value.trim()) {
-                    ta.value = text;
-                    resizeCoachTextarea(ta);
-                }
-                updateCoachVoiceTranscript(text, { syncInput: false, forceVisible: Boolean(text) });
-                if (files.length) {
-                    coachSelectedFiles = files.slice(0, coachMaxFiles);
-                    renderCoachAttachments();
+                if (!isSuggestedPrompt) {
+                    if (!ta.value.trim()) {
+                        ta.value = text;
+                        resizeCoachTextarea(ta);
+                    }
+                    updateCoachVoiceTranscript(text, { syncInput: false, forceVisible: Boolean(text) });
+                    if (files.length) {
+                        coachSelectedFiles = files.slice(0, coachMaxFiles);
+                        renderCoachAttachments();
+                    }
                 }
             } finally {
                 setCoachSending(false);
@@ -1340,7 +1358,7 @@
         }
         
         function newConversation() {
-            if (coachSending || coachVoiceActive || coachVoiceStarting || coachVoiceServerTranscribing) {
+            if (coachSending || coachVoiceActive || coachVoiceStarting || coachVoiceServerTranscribing || coachReviewPromptHandoffPending) {
                 showCoachFeedback('Finish the current message or voice prompt before switching conversations.', 'info');
                 return;
             }
@@ -1375,7 +1393,7 @@
         }
 
         async function loadConversation(id) {
-            if (coachSending || coachVoiceActive || coachVoiceStarting || coachVoiceServerTranscribing) {
+            if (coachSending || coachVoiceActive || coachVoiceStarting || coachVoiceServerTranscribing || coachReviewPromptHandoffPending) {
                 showCoachFeedback('Finish the current message or voice prompt before switching conversations.', 'info');
                 return;
             }
