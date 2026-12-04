@@ -60,6 +60,10 @@ return [
  ))),
  ],
 
+ 'cv' => [
+ 'pdf_to_text_binary' => env('CV_PDFTOTEXT_BINARY', 'pdftotext'),
+ ],
+
  'ai_tts' => [
  'enabled' => env('AI_TTS_ENABLED', false),
  'interview_enabled' => env('AI_INTERVIEW_TTS_ENABLED', true),

@@ -39,8 +39,13 @@ class AdminCohortStudyController extends Controller
         $types = array_values(array_unique($validated['question_types']));
         sort($types);
         $cohort = StudyCohort::create([
-            ...$validated,
+            'name' => $validated['name'],
+            'graduation_year' => $validated['graduation_year'],
+            'target_position' => $validated['target_position'],
+            'difficulty' => $validated['difficulty'],
+            'question_count' => $validated['question_count'],
             'question_types' => $types,
+            'response_mode' => $validated['response_mode'],
             'created_by' => Auth::id(),
         ]);
 

@@ -65,7 +65,7 @@ final class InterviewCvParser
 
         try {
             $entry = $zip->statName('word/document.xml');
-            if (! is_array($entry) || ($entry['size'] ?? 0) > self::MAX_DOCX_XML_BYTES) {
+            if (! is_array($entry) || $entry['size'] > self::MAX_DOCX_XML_BYTES) {
                 return '';
             }
 
@@ -107,7 +107,7 @@ final class InterviewCvParser
         }
 
         $binaries = array_unique(array_filter([
-            (string) env('CV_PDFTOTEXT_BINARY', 'pdftotext'),
+            (string) config('services.cv.pdf_to_text_binary', 'pdftotext'),
             PHP_OS_FAMILY === 'Windows' ? 'C:\\laragon\\bin\\git\\mingw64\\bin\\pdftotext.exe' : null,
         ]));
 

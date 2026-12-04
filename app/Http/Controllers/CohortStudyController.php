@@ -49,7 +49,7 @@ class CohortStudyController extends Controller
                 ->where('user_id', Auth::id())
                 ->lockForUpdate()
                 ->first();
-            abort_unless($enrollment, 403);
+            abort_unless($enrollment !== null, 403);
 
             $phase = $validated['phase'];
             $baseline = $enrollment->assessments()->where('phase', 'pre')->first();
@@ -64,7 +64,7 @@ class CohortStudyController extends Controller
                 ->whereKey($validated['session_id'])
                 ->where('user_id', Auth::id())
                 ->first();
-            abort_unless($session, 403);
+            abort_unless($session !== null, 403);
 
             if ($session->created_at->lt($enrollment->created_at)) {
                 throw ValidationException::withMessages(['session_id' => 'Use an interview started after cohort enrollment.']);
