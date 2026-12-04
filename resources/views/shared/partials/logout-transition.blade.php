@@ -8,8 +8,16 @@
     </div>
 </div>
 
+@auth
+<script src="{{ asset('js/shared/interview-audio-cache.js?v=1') }}"></script>
+@endauth
 <script>
     (function () {
+        var audioCache = window.SpeakReadyInterviewAudioCache;
+        var audioUserPrefix = @json(auth()->check() ? 'user:'.auth()->id().':' : null);
+        if (audioCache && audioUserPrefix) {
+            Promise.all([audioCache.clearOtherUsers(audioUserPrefix), audioCache.prune()]).catch(function () {});
+        }
         function showLogoutTransition(form) {
             var overlay = document.getElementById('logoutTransitionOverlay');
             if (!overlay || form?.dataset?.srLogoutTransitionShown === 'true') return;
@@ -20,6 +28,28 @@
         }
 
         function bindLogoutForms() {
+            document.querySelectorAll('form[action="{{ route('logout') }}"], form[data-account-delete-form]').forEach(function (form) {
+                if (form.dataset.srAudioCleanupBound === 'true') return;
+                form.dataset.srAudioCleanupBound = 'true';
+                form.addEventListener('submit', function (event) {
+                    if (!audioCache || !audioUserPrefix || form.dataset.srAudioCleanupDone === 'true' || !form.checkValidity()) return;
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    if (form.dataset.srAudioCleanupBusy === 'true') return;
+                    form.dataset.srAudioCleanupBusy = 'true';
+                    var submitter = event.submitter;
+                    Promise.race([
+                        audioCache.clearUser(audioUserPrefix),
+                        new Promise(function (resolve) { setTimeout(resolve, 2000); })
+                    ]).catch(function () {
+                    }).finally(function () {
+                        form.dataset.srAudioCleanupDone = 'true';
+                        form.dataset.srAudioCleanupBusy = 'false';
+                        if (typeof form.requestSubmit === 'function') form.requestSubmit(submitter || undefined);
+                        else HTMLFormElement.prototype.submit.call(form);
+                    });
+                }, { capture: true });
+            });
             document.querySelectorAll('form[action="{{ route('logout') }}"]').forEach(function (form) {
                 if (form.dataset.srLogoutTransitionBound === 'true') return;
                 form.dataset.srLogoutTransitionBound = 'true';

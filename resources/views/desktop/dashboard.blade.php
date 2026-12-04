@@ -236,6 +236,7 @@
             </div>
         </div>
 
+        @include('shared.partials.formative-score-disclaimer')
         <div class="sr-mobile-readiness-row">
             <a href="{{ route('user.progress') }}" class="sr-card sr-score-panel sr-score-link-panel {{ $scoreVal >= 80 ? 'score-high-panel' : ($scoreVal >= 60 ? 'score-med-panel' : 'score-low-panel') }}" aria-label="Open readiness and goal progress">
                 <div class="sr-score-top sr-score-top-desktop">

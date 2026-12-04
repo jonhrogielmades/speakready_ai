@@ -32,6 +32,7 @@
  return Array.from(form.elements || [])
  .map((element) => element.name || '')
  .filter((name) => name && name !== '_token')
+ .filter((name) => !Array.from(form.elements || []).some((element) => element.name === name && element.type === 'file'))
  .filter((name, index, names) => names.indexOf(name) === index);
  }
 
@@ -104,6 +105,8 @@
 
  const tagName = String(first.tagName || '').toLowerCase();
  const type = String(first.type || '').toLowerCase();
+
+ if (type === 'file') return;
 
  if (type === 'radio') {
  controls.forEach((control) => {

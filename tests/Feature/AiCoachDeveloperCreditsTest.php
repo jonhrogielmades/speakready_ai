@@ -509,8 +509,9 @@ class AiCoachDeveloperCreditsTest extends TestCase
         });
     }
 
-    public function test_ai_coach_uses_grounded_profile_context_and_low_variance_provider_settings(): void
+    public function test_ai_coach_uses_grounded_profile_context_and_zero_temperature_even_when_config_is_nonzero(): void
     {
+        config()->set('services.ai_chat.temperature', 0.2);
         Http::fake([
             'api.openai.com/*' => Http::response([
                 'choices' => [[
@@ -563,7 +564,7 @@ class AiCoachDeveloperCreditsTest extends TestCase
             $system = (string) data_get($messages, '0.content');
             $latest = (string) data_get($messages, '1.content');
 
-            $usesLegacySampling = ($payload['temperature'] ?? null) === 0.1
+            $usesLegacySampling = ($payload['temperature'] ?? null) === 0.0
                 && is_int($payload['max_tokens'] ?? null)
                 && ($payload['max_tokens'] ?? 0) >= 256;
             $usesReasoningModel = in_array(($payload['reasoning_effort'] ?? null), ['low', 'medium', 'high', 'xhigh', 'max'], true)

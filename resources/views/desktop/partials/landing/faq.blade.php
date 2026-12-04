@@ -11,7 +11,7 @@
                         <div class="accordion-item">
                            <h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#f1" aria-expanded="true" aria-controls="f1">What is SpeakReady AI?</button></h2>
                            <div id="f1" class="accordion-collapse collapse show" data-bs-parent="#faqAcc">
-                              <div class="accordion-body">SpeakReady AI is a job interview practice system with AI mock interviews, role-based setup, rubric feedback, progress tracking, reports, and coaching.</div>
+                              <div class="accordion-body">SpeakReady AI is a structured digital mock interview and audio feedback environment with role-based setup, rubric feedback, measured delivery signals, progress tracking, and reports.</div>
                            </div>
                         </div>
                         <div class="accordion-item">

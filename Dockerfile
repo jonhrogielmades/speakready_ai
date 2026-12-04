@@ -19,6 +19,7 @@ RUN apt-get update && apt-get install -y \
     curl \
     ca-certificates \
     ffmpeg \
+    poppler-utils \
     libgomp1 \
     libcurl4-openssl-dev \
     libfreetype6-dev \

@@ -29,10 +29,12 @@ use App\Services\CareerRoleSuggestionService;
 use App\Services\DetailedFeedbackReviewService;
 use App\Services\EvidenceBasedCoachingService;
 use App\Services\InterviewConversationService;
+use App\Services\InterviewCvParser;
 use App\Services\InterviewQuestionAlignmentService;
 use App\Services\JobPositionCategoryService;
 use App\Services\LearningGameCertificateService;
 use App\Services\LocalSpeechAssessmentService;
+use App\Services\PendingVoiceRecordingService;
 use App\Services\QuestionDatasetProvider;
 use App\Services\QuestionIntentService;
 use App\Services\TranscriptService;
@@ -143,6 +145,7 @@ class InterviewController extends Controller
  'question_seniority' => ['nullable', Rule::in(['all', 'entry', 'mid', 'senior'])],
  'custom_position' => 'nullable|string|max:255',
  'resume_text' => 'nullable|string|max:20000',
+  'resume_file' => ['nullable', 'file', 'mimes:pdf,docx,txt', 'max:5120'],
  'job_description' => 'nullable|string|max:20000',
  'num_questions' => ['nullable', 'integer', Rule::in([1, 3, 5, 10])],
  'coach_focus_mode' => 'nullable|string|max:80',
@@ -162,6 +165,11 @@ class InterviewController extends Controller
  'reduced_distraction' => 'nullable|boolean',
  'simplified_questions' => 'nullable|boolean',
  ]);
+
+  if ($request->hasFile('resume_file')) {
+   $validated['resume_text'] = app(InterviewCvParser::class)->parse($request->file('resume_file'));
+  }
+  unset($validated['resume_file']);
 
  $validated['response_mode'] = $this->normalizeResponseMode($validated['response_mode']?? 'voice');
  $questionOptions = collect([1, 3, 5, 10]);
@@ -398,6 +406,10 @@ class InterviewController extends Controller
  {
  $this->ensureInterviewRuntimeSchema();
 
+  if ($error = $this->restoreReferencedVoiceRecording($request)) {
+   return $error;
+  }
+
  $validated = $request->validate([
  'session_id' => 'nullable|exists:interview_sessions,id',
  'question_id' => 'required|exists:questions,id',
@@ -415,6 +427,7 @@ class InterviewController extends Controller
  'wpm' => 'nullable|integer|min:0|max:400',
  'voice_duration' => 'nullable|integer|min:0|max:7200',
  'voice_audio' => $this->voiceRecordingUploadRules(),
+  'voice_recording_reference' => 'nullable|string|max:4096',
  'voice_recording_duration_seconds' => 'nullable|integer|min:0|max:7200',
  'voice_recording_transcription_status' => 'nullable|string|max:40',
  'voice_transcription_proof' => 'nullable|string|max:4096',
@@ -582,6 +595,10 @@ class InterviewController extends Controller
  {
  $this->ensureInterviewRuntimeSchema();
 
+  if ($error = $this->restoreReferencedVoiceRecording($request)) {
+   return $error;
+  }
+
  $validated = $request->validate([
  'session_id' => 'nullable|exists:interview_sessions,id',
  'answer_text' => 'nullable|string|max:20000',
@@ -601,6 +618,7 @@ class InterviewController extends Controller
  'wpm' => 'nullable|integer|min:0|max:400',
  'voice_duration' => 'nullable|integer|min:0|max:7200',
  'voice_audio' => $this->voiceRecordingUploadRules(),
+  'voice_recording_reference' => 'nullable|string|max:4096',
  'voice_recording_duration_seconds' => 'nullable|integer|min:0|max:7200',
  'voice_recording_transcription_status' => 'nullable|string|max:40',
  'voice_transcription_proof' => 'nullable|string|max:4096',
@@ -1243,6 +1261,7 @@ return response()->json([
 
  $cleanTranscript = TranscriptService::clean($transcript);
  $transcriptionProof = null;
+  $recordingReference = null;
  if ($isFinalRecording && $cleanTranscript!== '') {
  try {
  $transcriptionProof = app(VoiceTranscriptionProofService::class)->issue(
@@ -1262,12 +1281,27 @@ return response()->json([
  }
  }
 
+  if ($isFinalRecording && $cleanTranscript !== '') {
+  try {
+  $recordingReference = app(PendingVoiceRecordingService::class)->store(
+   $validated['audio'], (int) Auth::id(), (int) $session->id, (int) $question->id
+  );
+  } catch (\Throwable $error) {
+  Log::warning('Final voice recording could not be cached for answer submission.', [
+   'session_id' => $session->id,
+   'question_id' => $question->id,
+   'error_type' => $error::class,
+  ]);
+  }
+  }
+
  return response()->json(array_filter([
  'transcript' => $cleanTranscript,
  'transcription_source' => $transcriptionSource,
  'transcription_status' => $transcriptionStatus?: 'transcribed',
  'pronunciation_analysis' => $speechAssessment,
  'transcription_proof' => $transcriptionProof,
+  'recording_reference' => $recordingReference,
  'transcription_verified' => $transcriptionProof!== null,
  ], static fn ($value) => $value!== null));
  }
@@ -2677,7 +2711,41 @@ return response()->json([
  return $persistedAnswer;
  }
 
- private function voiceRecordingUploadRules(): array
+  private function restoreReferencedVoiceRecording(Request $request): ?\Illuminate\Http\JsonResponse
+  {
+  // Inspect raw bags so Laravel does not cache allFiles() before the upload is restored.
+  if ($request->files->has('voice_audio') || ! $request->request->has('voice_recording_reference')) {
+   return null;
+  }
+
+  $reference = $request->input('voice_recording_reference');
+  if ($reference === null || $reference === '') {
+   return null;
+  }
+
+  try {
+   if (! is_string($reference) || strlen($reference) > 4096) {
+    throw new \InvalidArgumentException('Invalid recording reference.');
+   }
+
+   $sessionId = (int) ($request->input('session_id') ?: session('active_interview_id'));
+   $questionId = (int) $request->input('question_id');
+   $audio = app(PendingVoiceRecordingService::class)->resolve(
+    $reference, (int) Auth::id(), $sessionId, $questionId
+   );
+   $request->files->set('voice_audio', $audio);
+  } catch (\Throwable) {
+   return response()->json([
+    'success' => false,
+    'error_code' => 'recording_reference_invalid',
+    'error' => 'The saved recording expired. Please retry with your recording.',
+   ], 422);
+  }
+
+  return null;
+  }
+
+  private function voiceRecordingUploadRules(): array
  {
  return [
  'nullable',

@@ -78,6 +78,7 @@
  </div>
 
  @if($hasScoreData)
+ @include('shared.partials.formative-score-disclaimer')
  <!-- Feature 1: Report Summary -->
  <div id="report-readiness" class="print-card mb-4" style="border-radius:24px; padding:32px;">
  <div class="d-flex flex-column flex-md-row justify-content-between gap-2 mb-4">

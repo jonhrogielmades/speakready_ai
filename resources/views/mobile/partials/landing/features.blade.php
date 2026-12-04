@@ -16,15 +16,15 @@
                   <div class="col-md-3 col-sm-6 rv" style="transition-delay:.05s">
                      <div class="gc p-4 h-100 text-center feature-card">
                         <div class="ftico mx-auto mb-3" style="width:50px;height:50px;display:flex;align-items:center;justify-content:center;border-radius:12px;background:rgba(52,211,153,.15);color:#34d399"><i class="fa-solid fa-microphone-lines fa-lg"></i></div>
-                        <h3 class="fs-6 fw-bold mb-2">AI Mock Interviews</h3>
-                        <p style="font-size:.85rem;color:var(--tx2)">Practice with a realistic AI interviewer using target role, difficulty, focus, and timed question settings.</p>
+                        <h3 class="fs-6 fw-bold mb-2">Structured Mock Interviews</h3>
+                        <p style="font-size:.85rem;color:var(--tx2)">Practice with a guided interviewer using target role, difficulty, focus, and timed question settings.</p>
                      </div>
                   </div>
                   <div class="col-md-3 col-sm-6 rv" style="transition-delay:.1s">
                      <div class="gc p-4 h-100 text-center feature-card">
                         <div class="ftico mx-auto mb-3" style="width:50px;height:50px;display:flex;align-items:center;justify-content:center;border-radius:12px;background:rgba(245,158,11,.15);color:#f59e0b"><i class="fa-solid fa-file-lines fa-lg"></i></div>
                         <h3 class="fs-6 fw-bold mb-2">Feedback Reports</h3>
-                        <p style="font-size:.85rem;color:var(--tx2)">Review answer scores, coaching notes, and progress signals after each completed practice session.</p>
+                        <p style="font-size:.85rem;color:var(--tx2)">Review answer evidence, rubric scores, and optional audio delivery metrics after practice.</p>
                      </div>
                   </div>
                   <div class="col-md-3 col-sm-6 rv" style="transition-delay:.2s">

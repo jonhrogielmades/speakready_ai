@@ -11,7 +11,7 @@ function finishHarness(source, replies, { requiresProvider = true, waitMilliseco
     const start = source.indexOf('async function finishInterview()');
     const end = source.indexOf('function finishResponseErrorMessage(', start);
     assert.ok(start >= 0 && end > start, 'finishInterview handler must exist');
-    const calls = { requests: [], waits: [], completed: [], draftsCleared: 0, notices: [], readiness: [] };
+    const calls = { requests: [], waits: [], completed: [], redirected: [], draftsCleared: 0, audioCacheCleared: 0, notices: [], readiness: [] };
     const nodes = new Map();
     let now = 1000;
     const node = (id) => {
@@ -35,8 +35,11 @@ function finishHarness(source, replies, { requiresProvider = true, waitMilliseco
         window: {
             SpeakReadyInterviewSetupDraft: { clear() { calls.draftsCleared++; } },
             requestAnimationFrame(callback) { callback(); },
+            location: { replace(url) { calls.redirected.push(url); } },
         },
         cleanupInterviewProcesses() {}, stopQuestionTimer() {}, startFinishReviewProgress() {},
+        async clearVoiceAudioCacheForSession() { calls.audioCacheCleared++; },
+        async exitAutoInterviewFullscreen() {}, async exitMobileFullscreen() {},
         startFinishReviewChecklist() {}, setFinishTransitionVisible() {}, resetFinishReviewChecklist() {},
         clearFinishReviewProgressTimer() {},
         setFinishViewReviewReady(ready) { calls.readiness.push(ready); },
@@ -72,6 +75,7 @@ for (const layout of ['desktop', 'mobile']) {
         assert.equal(await context.finishInterview(), true);
         assert.deepEqual(calls.completed, ['/session/7/review']);
         assert.equal(calls.draftsCleared, 1);
+        assert.equal(calls.audioCacheCleared, 1);
         assert.equal(calls.requests[0].options.timeoutMs, 195000);
         assert.equal(calls.notices.length, 0);
     });
@@ -84,6 +88,7 @@ for (const layout of ['desktop', 'mobile']) {
             assert.equal(await context.finishInterview(), false);
             assert.deepEqual(calls.completed, []);
             assert.equal(calls.draftsCleared, 0, 'keep the draft until every question has ready feedback');
+            assert.equal(calls.audioCacheCleared, 0);
             assert.equal(context.feedbackSubmissionInFlight, false);
             assert.deepEqual(calls.readiness, [false]);
             assert.match(calls.notices[0], /answers are saved.*every question/);
@@ -91,32 +96,30 @@ for (const layout of ['desktop', 'mobile']) {
         });
     }
 
-    test(`${layout} stays analyzing through accepted and in-progress responses`, async () => {
+    test(`${layout} hands off an accepted pending review to the saved report page`, async () => {
         const { context, calls } = finishHarness(source, [
             { status: 202, data: { redirect_url: '/session/7/review', review_ready: false, retry_after_ms: 1500 } },
-            { status: 409, data: { retry_after_ms: 2000 } },
-            { status: 200, data: { redirect_url: '/session/7/review', review_ready: true } },
         ]);
         assert.equal(await context.finishInterview(), true);
-        assert.equal(calls.requests.length, 3);
-        assert.equal(calls.waits.length, 2);
-        for (const wait of calls.waits) {
-            assert.equal(wait.completed, 0);
-            assert.equal(wait.cleared, 0);
-            assert.match(wait.message, /analysis is still running/);
-        }
-        assert.deepEqual(calls.completed, ['/session/7/review']);
+        assert.equal(calls.requests.length, 1);
+        assert.equal(calls.waits.length, 0);
+        assert.deepEqual(calls.completed, []);
+        assert.deepEqual(calls.redirected, ['/session/7/review']);
+        assert.equal(calls.draftsCleared, 1);
+        assert.equal(calls.audioCacheCleared, 1);
     });
 
-    test(`${layout} bounds pending retries without pretending the report is complete`, async () => {
+    test(`${layout} bounds pending retries when no report destination is supplied`, async () => {
         const { context, calls } = finishHarness(source, [
-            { status: 202, data: { redirect_url: '/session/7/review', review_ready: false } },
+            { status: 202, data: { review_ready: false } },
         ], { waitMilliseconds: 181000 });
         assert.equal(await context.finishInterview(), false);
         assert.equal(calls.requests.length, 2);
         assert.equal(calls.waits.length, 1);
         assert.deepEqual(calls.completed, []);
+        assert.deepEqual(calls.redirected, []);
         assert.equal(calls.draftsCleared, 0);
+        assert.equal(calls.audioCacheCleared, 0);
         assert.match(calls.notices[0], /still processing/);
     });
 

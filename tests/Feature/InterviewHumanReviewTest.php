@@ -306,6 +306,33 @@ class InterviewHumanReviewTest extends TestCase
         }
     }
 
+    public function test_owner_and_invited_reviewer_see_video_beside_saved_transcript(): void
+    {
+        Storage::fake('local');
+        [$owner, $session, $question] = $this->completedAnswer();
+        InterviewAnswer::firstOrFail()->update(['delivery_transcript' => 'I explained the debugging steps aloud.']);
+        $reviewer = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+
+        $this->actingAs($owner)->postJson(route('interview.human-review.video.upload', [$session, $question]), [
+            'video' => $this->sampleVideo(),
+        ])->assertOk();
+        $this->actingAs($owner)->get(route('interview.human-review.owner', $session))
+            ->assertOk()
+            ->assertSee('aria-label="Saved answer transcript"', false)
+            ->assertSee('col-lg-7', false)
+            ->assertSee('I explained the debugging steps aloud.');
+
+        $this->actingAs($owner)->post(route('interview.human-review.invite.store', $session), [
+            'reviewer_email' => $reviewer->email,
+            'reviewer_role' => 'peer',
+        ])->assertRedirect();
+        $this->actingAs($reviewer)->get(route('interview.human-review.invite', InterviewReviewInvite::firstOrFail()))
+            ->assertOk()
+            ->assertSee('aria-label="Saved answer transcript"', false)
+            ->assertSee('col-lg-7', false)
+            ->assertSee('I explained the debugging steps aloud.');
+    }
+
     private function completedAnswer(): array
     {
         $owner = User::factory()->create(['is_admin' => false, 'status' => 'active']);

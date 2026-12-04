@@ -10,7 +10,18 @@
         <section class="card mb-4" style="background:var(--sf);color:var(--tx);border-color:var(--bd);"><div class="card-body">
             <h2 class="h5 fw-bold">{{ $video->answer?->question?->question_text ?? 'Interview question' }}</h2>
             <p class="small" style="color:var(--tx2);">Video uploaded {{ $video->created_at?->format('M j, Y g:i A') }}@if($video->recorded_at) · Device-reported recording time {{ $video->recorded_at->format('M j, Y g:i A') }}@endif</p>
-            <video id="reviewVideo{{ $video->id }}" controls preload="metadata" class="w-100 rounded mb-3" style="max-height:420px;background:#000;"><source src="{{ route('interview.human-review.video', $video) }}" type="{{ $video->mime_type }}"></video>
+            @php($reviewTranscript = trim((string) ($video->answer?->delivery_transcript ?: $video->answer?->answer_text)))
+            <div class="row g-3 align-items-start mb-3">
+                <div class="col-lg-7">
+                    <video id="reviewVideo{{ $video->id }}" controls preload="metadata" class="w-100 rounded" style="max-height:420px;background:#000;" aria-label="Recording for {{ $video->answer?->question?->question_text ?? 'interview answer' }}"><source src="{{ route('interview.human-review.video', $video) }}" type="{{ $video->mime_type }}"></video>
+                </div>
+                <div class="col-lg-5">
+                    <section class="rounded p-3 h-100" aria-label="Saved answer transcript" style="border:1px solid var(--bd);background:var(--sf);">
+                        <h3 class="h6 fw-bold mb-2">{{ trim((string) $video->answer?->delivery_transcript) !== '' ? 'Answer transcript' : 'Saved answer text' }}</h3>
+                        <div style="max-height:380px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;">{{ $reviewTranscript !== '' ? $reviewTranscript : 'No transcript is available for this answer.' }}</div>
+                    </section>
+                </div>
+            </div>
             <form method="POST" action="{{ route('interview.human-review.feedback', [$invite, $video]) }}" data-review-form data-video-id="{{ $video->id }}">
                 @csrf
                 <div class="row g-2">

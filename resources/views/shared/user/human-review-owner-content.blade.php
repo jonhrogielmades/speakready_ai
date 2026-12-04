@@ -1,7 +1,7 @@
 <div class="container py-4" style="max-width:1100px;color:var(--tx);">
     <a href="{{ route('user.review', $session) }}" class="btn btn-link px-0">Back to detailed review</a>
     <h1 class="h3 fw-bold mb-2">Peer and instructor review</h1>
-    <p style="color:var(--tx2);">Upload a video of an answer, then invite a SpeakReady account to grade it. Only you and active invited reviewers can watch the private video.</p>
+    <p style="color:var(--tx2);">Upload a video of an answer, then invite a SpeakReady account to grade it. Only you and active invited reviewers can watch the private video and read its saved transcript.</p>
 
     @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
@@ -42,7 +42,18 @@
             <h3 class="h6 fw-bold">Question {{ $index + 1 }}: {{ $answer->question?->question_text ?? 'Interview question' }}</h3>
             @if($video)
                 <p class="small" style="color:var(--tx2);">Uploaded {{ $video->created_at?->format('M j, Y g:i A') }}@if($video->recorded_at) · Device-reported recording time {{ $video->recorded_at->format('M j, Y g:i A') }}@endif · {{ $video->duration_seconds ? gmdate('i:s', $video->duration_seconds).' measured duration' : ($video->reported_duration_seconds ? 'About '.gmdate('i:s', $video->reported_duration_seconds).' (device reported)' : 'Duration unavailable') }}</p>
-                <video id="ownerReviewVideo{{ $video->id }}" controls preload="metadata" class="w-100 rounded mb-2" style="max-height:420px;background:#000;"><source src="{{ route('interview.human-review.video', $video) }}" type="{{ $video->mime_type }}"></video>
+                @php($reviewTranscript = trim((string) ($answer->delivery_transcript ?: $answer->answer_text)))
+                <div class="row g-3 align-items-start mb-2">
+                    <div class="col-lg-7">
+                        <video id="ownerReviewVideo{{ $video->id }}" controls preload="metadata" class="w-100 rounded" style="max-height:420px;background:#000;" aria-label="Recording for question {{ $index + 1 }}"><source src="{{ route('interview.human-review.video', $video) }}" type="{{ $video->mime_type }}"></video>
+                    </div>
+                    <div class="col-lg-5">
+                        <section class="rounded p-3 h-100" aria-label="Saved answer transcript" style="border:1px solid var(--bd);background:var(--sf);">
+                            <h4 class="h6 fw-bold mb-2">{{ trim((string) $answer->delivery_transcript) !== '' ? 'Answer transcript' : 'Saved answer text' }}</h4>
+                            <div style="max-height:380px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;">{{ $reviewTranscript !== '' ? $reviewTranscript : 'No transcript is available for this answer.' }}</div>
+                        </section>
+                    </div>
+                </div>
                 <form method="POST" action="{{ route('interview.human-review.video.delete', $video) }}" onsubmit="return confirm('Delete this video and all reviewer feedback linked to it?')">@csrf @method('DELETE')<button type="submit" class="btn btn-outline-danger btn-sm">Delete video and feedback</button></form>
                 @forelse($video->feedback as $feedback)
                     <div class="border rounded p-3 mt-3" style="border-color:var(--bd)!important;">

@@ -86,6 +86,24 @@ test('legacy saved avatar is ignored while other setup fields are restored', () 
     assert.equal(savedValues.num_questions, '5');
 });
 
+test('CV file controls are neither stored nor restored from an old draft', () => {
+    const { api, stored } = setupDraft({
+        version: 1,
+        values: { resume_file: 'C:\\fakepath\\student-cv.pdf', num_questions: '3' },
+    });
+    const { form } = setupForm();
+    const upload = control('resume_file', '', 'file');
+    Object.defineProperty(upload, 'value', {
+        get() { return ''; },
+        set(value) { if (value) throw new Error('Browsers reject restoring file inputs'); },
+    });
+    form.elements.push(upload);
+
+    assert.doesNotThrow(() => api.restore(form));
+    api.save(form);
+    assert.equal(Object.hasOwn(JSON.parse(stored.get(storageKey)).values, 'resume_file'), false);
+});
+
 test('a fresh setup clears browser-restored avatar even without a saved draft', () => {
     const { api } = setupDraft();
     const { form, avatarOne, avatarTwo } = setupForm();

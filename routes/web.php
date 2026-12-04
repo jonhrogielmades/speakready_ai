@@ -1,5 +1,7 @@
 <?php
 
+require __DIR__.'/cohort.php';
+
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AdminModuleContentController;
 use App\Http\Controllers\AdminAccountController;

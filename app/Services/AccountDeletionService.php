@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Throwable;
 
@@ -139,7 +140,10 @@ final class AccountDeletionService
      */
     private function storedRecordingsFor(int $userId): array
     {
-        $recordings = [];
+        $recordings = array_map(
+            static fn (string $path): array => ['disk' => 'local', 'path' => $path],
+            Storage::disk('local')->allFiles(PendingVoiceRecordingService::DIRECTORY.'/'.$userId)
+        );
 
         if (Schema::hasTable('interview_sessions')) {
             $reviewSessionIds = DB::table('interview_sessions')

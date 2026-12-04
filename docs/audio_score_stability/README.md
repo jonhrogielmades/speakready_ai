@@ -21,6 +21,15 @@ private JSON report records the audio and transcript SHA-256 hashes, provider
 keys, component scores, failures, mean, range, sample variance, and sample standard deviation.
 It does not retain audio, transcript text, or feedback narratives.
 
+Structured provider feedback requests now set temperature to 0 when the
+configured model accepts that parameter. Models whose APIs reject or do not
+support it omit the parameter. Temperature 0 reduces sampling variation but
+does not guarantee identical grades: provider model revisions, nondeterministic
+inference, speech recognition, prompt changes, and other runtime changes can
+still affect scores. The application stores each completed assessment rather
+than silently regrading it for display. Run this experiment and inspect its
+actual score spread before claiming repeatability.
+
 If the transcript hashes are identical across successful runs, score spread
 describes feedback-model stability for that one case. If transcript hashes
 differ, the spread also includes speech-recognition variation and must not be

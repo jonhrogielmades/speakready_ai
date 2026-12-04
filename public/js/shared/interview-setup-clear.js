@@ -4,6 +4,7 @@
     const fieldsByPanel = {
         'panel-basic': [
             'category_id', 'interview_focus', 'job_category', 'target_position', 'custom_position',
+            'resume_file',
             'role_skills', 'role_interests', 'role_qualifications', 'role_experience', 'role_experience_level',
         ],
         'panel-structure': ['difficulty', 'num_questions', 'time_limit'],

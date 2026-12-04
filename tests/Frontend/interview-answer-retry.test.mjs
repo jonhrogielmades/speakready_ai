@@ -51,6 +51,7 @@ function submissionHarness(source, mode, { final = false, failures = 1, abort = 
             getElementById(id) { return id === 'chatTranscriptContainer' ? chatContainer : id === 'thinkingBubble' ? thinkingBubble : null; },
             createElement() { return { style: {}, innerHTML: '' }; },
         },
+        window: { reviewVideoCapture: { async stopForSubmit() {}, async uploadForQuestion() { return true; } } },
         stopQuestionTimer() {},
         startQuestionTimer() { calls.timerStarts++; },
         updateSendAnswerButtonState() {},
@@ -92,6 +93,8 @@ function submissionHarness(source, mode, { final = false, failures = 1, abort = 
             }
             return { success: true, next_question_id: 2, next_question_text: 'What did you do next?' };
         },
+        async postAnswerWithRecordingFallback(url, form) { return context.postFormJsonWithRetry(url, form); },
+        async forgetVoiceSessionRecording() {},
         async saveCurrentAnswer() {
             requestCount++;
             if (requestCount <= failures) throw new Error('Save failed');

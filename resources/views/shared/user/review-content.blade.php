@@ -110,6 +110,9 @@
  @endif
 
  @if($providerReviewVerified)
+  @if($sessionRecord->score?->overall_readiness_score !== null)
+  @include('shared.partials.formative-score-disclaimer')
+  @endif
  @if($sessionRecord->status === 'completed' && ! $sessionRecord->game_level_id)
  @include('shared.user.ai-feedback-review', ['report' => $report, 'sessionRecord' => $sessionRecord])
  @else
