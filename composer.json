@@ -8,7 +8,7 @@
         "php": "^8.2",
         "guzzlehttp/guzzle": "^7.12.1",
         "jenssegers/agent": "^2.6",
-        "laravel/framework": "^12.61",
+        "laravel/framework": "^12.75",
         "laravel/sanctum": "^4.3",
         "laravel/socialite": "^5.28",
         "laravel/tinker": "^2.8",
