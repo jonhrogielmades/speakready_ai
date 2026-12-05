@@ -169,7 +169,8 @@ class InterviewSession extends Model
         return $this->hasOne(Score::class);
     }
 
-    public function feedback()
+    /** @return HasOne<Feedback, $this> */
+    public function feedback(): HasOne
     {
         return $this->hasOne(Feedback::class);
     }
