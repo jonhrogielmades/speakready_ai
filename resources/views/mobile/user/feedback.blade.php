@@ -39,8 +39,6 @@
  </svg>
  </div>
 
-  @include('shared.partials.formative-score-disclaimer')
-
  <div class="feedback-insight-grid" aria-label="Feedback Center priority insights">
  <section class="feedback-insight-panel" id="feedbackAiSummary" aria-labelledby="feedback-ai-summary-title">
  <div class="feedback-insight-head">

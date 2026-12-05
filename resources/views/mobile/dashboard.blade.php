@@ -179,7 +179,6 @@
             </div>
         </div>
 
-        @include('shared.partials.formative-score-disclaimer')
         <div class="sr-mobile-readiness-row">
             <div class="sr-mobile-stat-grid sr-readiness-card-grid" role="group" aria-label="Readiness summary">
                 <a href="{{ route('user.progress') }}" class="sr-stat-card sr-stat-link-card sr-readiness-stat-card" style="--accent:{{ $scoreVal >= 80 ? '#22c55e' : ($scoreVal >= 60 ? '#f59e0b' : '#ef4444') }};--meter-value:{{ $scoreVal }}%;" aria-label="Open overall readiness progress">

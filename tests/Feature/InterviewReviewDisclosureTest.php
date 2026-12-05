@@ -10,7 +10,7 @@ class InterviewReviewDisclosureTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_desktop_and_mobile_setup_show_cv_upload_and_score_pages_explain_limits(): void
+    public function test_desktop_and_mobile_setup_show_cv_upload_without_score_disclaimer(): void
     {
         $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
         $mobileAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
@@ -29,8 +29,8 @@ class InterviewReviewDisclosureTest extends TestCase
 
             $client->get(route('user.feedback'))
                 ->assertOk()
-                ->assertSee('Practice score only.')
-                ->assertSee('does not predict or guarantee employment');
+                ->assertDontSee('Practice score only.')
+                ->assertDontSee('does not predict or guarantee employment');
         }
     }
 }
