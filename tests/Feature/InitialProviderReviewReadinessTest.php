@@ -93,6 +93,46 @@ class InitialProviderReviewReadinessTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_healthy_provider_completes_multi_answer_review_and_status_endpoint(): void
+    {
+        [$user, $session, $firstAnswer] = $this->fixture();
+        $secondQuestion = Question::create([
+            'category_id' => $session->category_id,
+            'interview_session_id' => $session->id,
+            'question_text' => 'How would you verify an index helped a slow database query?',
+            'type' => 'Technical', 'difficulty' => 'medium', 'status' => 'active',
+        ]);
+        $secondAnswer = InterviewAnswer::create([
+            'interview_session_id' => $session->id,
+            'question_id' => $secondQuestion->id,
+            'answer_text' => 'I compared the query plan, checked row scans and index usage, and measured query latency in staging to confirm the change.',
+            'response_mode' => 'text',
+        ]);
+        $payload = $this->payload($firstAnswer);
+        $payload['per_question_feedback'][] = $this->payload($secondAnswer)['per_question_feedback'][0];
+        $payload['session_feedback'] = [
+            'overall_summary' => 'Across both database query answers, the candidate described inspecting query plans, row estimates, index usage, and staging latency. The next focus is a verified production result.',
+            'strengths' => 'Both saved answers gave concrete database query checks, including row estimates, index usage, row scans, and staging latency.',
+            'weaknesses' => 'Neither database query answer reports a verified production result for the change.',
+            'improvement_suggestions' => 'Keep the saved query plan and index checks, then add the production result only if it was observed.',
+        ];
+
+        $this->actingAs($user)->postJson(route('interview.finish'), ['session_id' => $session->id])
+            ->assertStatus(202)->assertJsonPath('review_ready', false);
+        Http::fake(Http::response($this->openAiResponse($payload)));
+
+        $this->app->call([new GenerateInterviewFeedback($session->id, $user->id), 'handle']);
+
+        $this->assertSame('verified', $session->fresh()->feedback_status);
+        $this->assertNull($session->fresh()->feedback_failure_code);
+        $this->assertSame('openai', $firstAnswer->fresh()->ai_provider);
+        $this->assertSame('openai', $secondAnswer->fresh()->ai_provider);
+        $this->assertFalse($this->app->make(DetailedFeedbackReviewService::class)->shouldRefreshWithProvider($session->fresh()));
+        $this->actingAs($user)->getJson(route('user.review.status', $session))
+            ->assertOk()->assertJsonPath('status', 'verified');
+        Http::assertSentCount(1);
+    }
+
     public function test_provider_outage_never_publishes_local_feedback_as_a_ready_ai_review(): void
     {
         [$user, $session, $answer] = $this->fixture();

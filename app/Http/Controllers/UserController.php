@@ -781,7 +781,6 @@ class UserController extends Controller
  $savedStatus = strtolower(trim((string) $session->feedback_status));
  $needsCurrentProviderReview = $session->status === 'completed'
  && $session->game_level_id === null
- && in_array($savedStatus, ['pending', 'processing', 'failed', 'verified'], true)
  && app(DetailedFeedbackReviewService::class)->shouldRefreshWithProvider($session);
  $score = $needsCurrentProviderReview ? null : $session->score;
  $localScore = $needsCurrentProviderReview
@@ -929,12 +928,12 @@ class UserController extends Controller
  if (! $sessionEndedEarly && $sessionRecord->status === 'completed' && ! $sessionRecord->game_level_id) {
  $savedStatus = strtolower(trim((string) $sessionRecord->feedback_status));
  $providerReviewStatus = in_array($savedStatus, ['pending', 'processing', 'verified', 'failed'], true)
- ? $savedStatus : 'failed';
+ ? $savedStatus : 'pending';
  // Older saved reports may not have a status, and a verified report may have
- // become stale after an answer edit. The persisted provider evidence decides.
+ // become stale after an answer edit. These need a new review, not a failure.
  $needsReview = $reviewService->shouldRefreshWithProvider($sessionRecord);
  $providerReviewStatus = $needsReview
- ? ($providerReviewStatus === 'verified' ? 'failed' : $providerReviewStatus)
+ ? ($providerReviewStatus === 'verified' ? 'pending' : $providerReviewStatus)
  : 'verified';
  }
 
@@ -967,9 +966,9 @@ class UserController extends Controller
  // Polling is read-only. The job records progress in the database.
  $savedStatus = strtolower(trim((string) $session->feedback_status));
  $status = in_array($savedStatus, ['pending', 'processing', 'verified', 'failed'], true)
- ? $savedStatus : 'failed';
+ ? $savedStatus : 'pending';
  $needsReview = $reviewService->shouldRefreshWithProvider($session);
- $status = $needsReview ? ($status === 'verified' ? 'failed' : $status) : 'verified';
+ $status = $needsReview ? ($status === 'verified' ? 'pending' : $status) : 'verified';
  $response = [
  'status' => $status,
  'retry_after_ms' => 2000,

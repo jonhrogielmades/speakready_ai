@@ -538,7 +538,10 @@ class DetailedFeedbackReviewService
  }
  $overallSummary = trim((string) ($sessionFeedback['overall_summary']?? ''));
  if ($overallSummary !== '') {
- $summary['overall_summary'] = Str::limit($overallSummary, 700, '');
+ // The provider gate already enforces a 700-character limit. Str::limit()
+ // uses display width, so it can truncate validated wide-language text and
+ // leave the persisted report failing its own saved-answer check.
+ $summary['overall_summary'] = $overallSummary;
  $summary['overall_summary_source'] = in_array('overall_summary', (array) ($reviewContext['session_feedback_repaired_fields']?? []), true)
  ? 'local_evidence_validated'
  : 'ai_provider_validated';

@@ -109,13 +109,26 @@ class UserBackendIntegrityTest extends TestCase
         $this->actingAs($user)
             ->get(route('user.review', $session))
             ->assertOk()
-            ->assertSee('data-review-status="failed"', false)
-            ->assertSee('A provider AI review could not be completed right now. The local feedback below remains available.')
+            ->assertSee('data-review-status="pending"', false)
+            ->assertSee('A provider AI review is being prepared in the background.')
             ->assertDontSee('Retry AI review');
 
         $this->get(route('user.review', $session))
             ->assertOk()
-            ->assertSee('data-review-status="failed"', false);
+            ->assertSee('data-review-status="pending"', false);
+
+        $failedSession = InterviewSession::create([
+            'user_id' => $user->id,
+            'difficulty' => 'medium',
+            'target_position' => 'Software Engineer',
+            'status' => 'completed',
+            'feedback_status' => 'failed',
+            'feedback_failure_code' => 'provider_timeout',
+        ]);
+        $this->get(route('user.review', $failedSession))
+            ->assertOk()
+            ->assertSee('data-review-status="failed"', false)
+            ->assertSee('The AI provider did not complete the review.');
 
         Queue::assertNothingPushed();
     }
@@ -137,7 +150,7 @@ class UserBackendIntegrityTest extends TestCase
         $this->actingAs($user)
             ->get(route('user.review', $session))
             ->assertOk()
-            ->assertSee('data-review-status="failed"', false);
+            ->assertSee('data-review-status="pending"', false);
 
         Queue::assertNothingPushed();
     }
