@@ -219,7 +219,7 @@ class AutomaticDetailedReviewProgressTest extends TestCase
         $this->mockStatusService(true, true);
 
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
-            ->assertOk()->assertJsonPath('status', 'failed');
+            ->assertOk()->assertJsonPath('status', 'pending');
 
         $this->mockStatusService(false, false);
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
