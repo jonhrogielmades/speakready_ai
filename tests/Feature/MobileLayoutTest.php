@@ -1845,7 +1845,7 @@ class MobileLayoutTest extends TestCase
                     ->assertSee('await saveCurrentAnswer(wasSkipped, timedOut, answerText);', false)
                     ->assertSee('const voiceRecording = submittableVoiceSessionRecording(currentQIdx);', false)
                     ->assertSee('if (!answerText &&!voiceRecording) return;', false)
-                    ->assertSee('appendVoiceSessionRecordingUpload(formData, currentQIdx, voiceRecording);', false)
+                    ->assertSee('appendVoiceSessionRecordingUpload(formData, currentQIdx, voiceRecording, { allowReference: false });', false)
                     ->assertSee('Voice Mode uses secure full-recording server transcription.', false)
                     ->assertSee('Recording the complete answer for secure server transcription.', false)
                     ->assertSee('Recording stopped - server transcript secured', false)
