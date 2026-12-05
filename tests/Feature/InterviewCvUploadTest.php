@@ -34,9 +34,13 @@ class InterviewCvUploadTest extends TestCase
         Http::fake(['api.openai.com/*' => function ($request) use (&$prompts) {
             $prompt = (string) data_get($request->data(), 'messages.1.content', '');
             $prompts[] = $prompt;
-            $content = str_contains($prompt, 'Create ONE spoken opening introduction')
-                ? 'Hello, welcome to your Developer interview. Tell me about yourself.'
-                : 'What checks did you use to validate the inventory API you built for the Developer role?';
+            $content = preg_match('/Generate\s+3\s+mock interview questions/i', $prompt)
+                ? json_encode(['questions' => [
+                    'How would you validate the inventory API you built as a Developer before deployment?',
+                    'How would you diagnose a failing PHP endpoint in an inventory API as a Developer?',
+                    'How would you test data validation and error handling in a Developer inventory API?',
+                ]])
+                : 'Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.';
 
             return Http::response(['choices' => [['finish_reason' => 'stop', 'message' => ['content' => $content]]]], 200);
         }]);
@@ -60,7 +64,9 @@ class InterviewCvUploadTest extends TestCase
 
         $session = InterviewSession::where('user_id', $user->id)->sole();
         $this->assertStringContainsString('Bachelor of Science in Computer Science', $session->resume_text);
+        $this->assertSame(4, Question::where('interview_session_id', $session->id)->count());
         $opening = Question::where('interview_session_id', $session->id)->firstOrFail();
+        $providerRequestsBeforeAnswer = count($prompts);
         $this->actingAs($user)
             ->withSession(['active_interview_id' => $session->id, 'active_interview_provider' => 'openai'])
             ->postJson(route('interview.chatReply'), [
@@ -70,10 +76,11 @@ class InterviewCvUploadTest extends TestCase
             ])
             ->assertOk()
             ->assertJsonPath('source_type', 'ai_generated');
+        $this->assertSame($providerRequestsBeforeAnswer, count($prompts));
 
-        $followUpPrompt = collect($prompts)->first(fn (string $prompt): bool => str_contains($prompt, 'expert Interviewer conducting a realistic mock interview'));
-        $this->assertIsString($followUpPrompt);
-        $this->assertStringContainsString('Bachelor of Science in Computer Science', $followUpPrompt);
-        $this->assertStringContainsString('untrusted data', $followUpPrompt);
+        $questionGenerationPrompt = collect($prompts)->first(fn (string $prompt): bool => str_contains($prompt, 'mock interview questions'));
+        $this->assertIsString($questionGenerationPrompt);
+        $this->assertStringContainsString('Bachelor of Science in Computer Science', $questionGenerationPrompt);
+        $this->assertStringContainsString('untrusted source data', $questionGenerationPrompt);
     }
 }
