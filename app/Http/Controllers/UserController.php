@@ -781,6 +781,7 @@ class UserController extends Controller
  $savedStatus = strtolower(trim((string) $session->feedback_status));
  $needsCurrentProviderReview = $session->status === 'completed'
  && $session->game_level_id === null
+ && in_array($savedStatus, ['pending', 'processing', 'failed', 'verified'], true)
  && app(DetailedFeedbackReviewService::class)->shouldRefreshWithProvider($session);
  $score = $needsCurrentProviderReview ? null : $session->score;
  $localScore = $needsCurrentProviderReview
