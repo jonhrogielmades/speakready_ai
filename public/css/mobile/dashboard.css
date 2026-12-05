@@ -6021,6 +6021,25 @@
         user-select: none;
     }
 
+    /* Keep the linked hero art bounded while the source image is loading. */
+    .sr-image-coach-trigger {
+        overflow: hidden;
+    }
+
+    .sr-image-coach-trigger > picture {
+        display: block;
+        width: auto;
+        height: 100%;
+        max-height: 100%;
+    }
+
+    .sr-image-coach-trigger > picture > img {
+        width: auto;
+        max-width: 100%;
+        height: 100%;
+        max-height: 100%;
+    }
+
     .sr-image-coach-trigger:focus-visible {
         outline: 3px solid rgba(14, 165, 233, 0.58);
         outline-offset: 3px;
@@ -10219,4 +10238,94 @@ body.user-mobile-shell :is(#mob-content, #userAppContent) .sr-dashboard .sr-mobi
 body.user-mobile-shell :is(#mob-content, #userAppContent) .sr-dashboard .sr-mobile-stat-grid .sr-stat-meter > span {
     font-size: 1.1rem !important;
     line-height: 1 !important;
+}
+
+/* ======================== DETERMINISTIC DASHBOARD HERO LAYOUT ======================== */
+/*
+ * The robot is inside an absolutely positioned link. Percentage heights on
+ * that link are otherwise indefinite because the hero only had min-height,
+ * allowing the image's intrinsic 1536x1024 size to escape during first paint.
+ */
+.sr-hero-card.sr-hero-image-panel {
+    height: 172px;
+    min-height: 172px;
+}
+
+.sr-hero-card.sr-hero-image-panel .sr-image-hero-inner {
+    height: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+}
+
+.sr-image-coach-trigger {
+    height: calc(100% - 8px);
+    max-height: calc(100% - 8px);
+    max-width: 48%;
+}
+
+@media (min-width: 992px) {
+    body.user-desktop-shell:not(.admin-shell) #dashboard .db-main {
+        padding-top: var(--nav) !important;
+    }
+
+    body.user-desktop-shell:not(.admin-shell) #dashboard .db-content {
+        margin-top: 0 !important;
+        padding-top: 16px !important;
+    }
+
+    body.user-desktop-shell:not(.admin-shell) .sr-hero-card.sr-hero-image-panel {
+        height: 140px !important;
+        min-height: 140px !important;
+    }
+
+    body.user-desktop-shell:not(.admin-shell) .sr-hero-card.sr-hero-image-panel .sr-image-hero-inner {
+        height: 100% !important;
+        min-height: 0 !important;
+    }
+
+    body.user-desktop-shell:not(.admin-shell) .sr-image-coach-trigger {
+        height: 116px !important;
+        max-height: 116px !important;
+    }
+
+    body.user-desktop-shell:not(.admin-shell) #dashboard .db-content > .db-section.active.sr-dashboard {
+        margin-top: 0 !important;
+        transform: none !important;
+    }
+}
+
+@media (max-width: 991.98px) {
+    .sr-hero-card.sr-hero-image-panel {
+        height: 172px;
+        min-height: 172px;
+    }
+
+    .sr-image-coach-trigger {
+        height: 160px;
+        max-height: 160px;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .sr-hero-card.sr-hero-image-panel {
+        height: 126px;
+        min-height: 126px;
+    }
+
+    .sr-image-coach-trigger {
+        height: 118px;
+        max-height: 118px;
+    }
+}
+
+@media (max-width: 420px) {
+    .sr-hero-card.sr-hero-image-panel {
+        height: 118px;
+        min-height: 118px;
+    }
+
+    .sr-image-coach-trigger {
+        height: 110px;
+        max-height: 110px;
+    }
 }
