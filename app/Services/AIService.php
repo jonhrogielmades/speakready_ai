@@ -2897,6 +2897,8 @@ EOT;
  ? self::answerOnlyRepairableFields($providerValidationErrors) : [];
  if ($repairFields !== []) {
  $baseResponseForRepair = $candidateResponse;
+ $verifiedQuotes = self::evidenceQuotesAreValid($rejectedItem, $answersData[0])
+ ? $rejectedItem['evidence_quotes'] : [];
  $fullProperties = data_get(self::feedbackResponseFormat(), 'json_schema.schema.properties.per_question_feedback.items.properties', []);
  $repairProperties = array_intersect_key($fullProperties, array_flip($repairFields));
  $currentRequestOptions['response_format'] = [
@@ -2922,8 +2924,8 @@ EOT;
  .implode("\n", array_map(static fn (string $error): string => '- '.mb_substr($error, 0, 220), array_slice($providerValidationErrors, 0, 10)))
  ."\nUNTRUSTED SAVED QUESTION AND ANSWER JSON:\n"
  .json_encode($answersData[0], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR)
- ."\nUNTRUSTED PREVIOUS PROVIDER ITEM JSON (use only for locating the fields to correct):\n"
- .mb_substr((string) json_encode($rejectedItem, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR), 0, 12000);
+ ."\nVERIFIED SAVED-ANSWER EXCERPTS (copy one exactly in ai_feedback if available):\n"
+ .json_encode($verifiedQuotes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
  } else {
  $attemptPrompt = self::singleAnswerFeedbackPrompt($sessionData, $answersData[0])
  ."\nCORRECT YOUR REJECTED ANSWER ITEM. Return a complete item again. Keep already valid scores, exact quotes, source wording, and spoken draft. Rewrite every rejected field below using the candidate's own action and outcome verbs. Never summarize an action as a stronger result such as 'resolved the issue' unless the saved answer says that result. Do not praise broad skill or understanding; describe the exact saved action. Do not claim assigned tasks, ownership, follow-up actions, or a completed result that the answer did not state. For future coaching ask whether the missing detail occurred, not that an unreported outcome already happened.\nVALIDATION ERRORS:\n"
@@ -7260,6 +7262,12 @@ PROMPT;
  $hypotheticalQuestion = str_contains($sentence, '?')
  && preg_match('/\b(?:would|will|could|might|can|if)\b/iu', $sentence) === 1
  && preg_match('/\b(?:you|they|we)\s+(?:did|had|were|have|achieved|encountered|received|earned|completed|delivered|improved|reduced|increased)\b/iu', $sentence)!== 1;
+ // A yes/no question asks whether the action occurred. Check any embedded
+ // past-action premise separately so "when you resolved it" is still gated.
+ $neutralPolarQuestion = preg_match(
+ '/^(?:did|do|does|have|has|had|would|could|can|will|might)\s+you\b[^.!?]*\?$/iu',
+ trim($sentence)
+ ) === 1;
  // Advice and factual claims can share a sentence. An imperative such as
  // "keep" must not exempt a later "you earned ..." assertion from grounding.
  $prospectiveInstruction = preg_match(
@@ -7270,13 +7278,29 @@ PROMPT;
  // "you described how you handled ...". Direct personal claims still use
  // candidate-answer roots inside personalFactualClausesHaveUnsupportedGrounding.
  $claimContext = $providedContext;
- if (self::personalFactualClausesHaveUnsupportedGrounding($personalClaimText, $answerText, $claimContext)) {
+ if ($neutralPolarQuestion) {
+ preg_match_all(
+ '/\b(?:after|before|when|because|since|once|how)\s+you\s+([^?.,;]+)/iu',
+ $personalClaimText,
+ $questionPremises
+ );
+ foreach ($questionPremises[1] ?? [] as $premise) {
+ $premiseClaim = 'You '.trim((string) $premise);
+ if (self::personalFactualClausesHaveUnsupportedGrounding($premiseClaim, $answerText, $claimContext)
+ || self::betterSampleAnswerHasUnsupportedOutcome($premiseClaim, $answerText)) {
+ return true;
+ }
+ }
+ if (preg_match('/(?:,|\band\b|\bbut\b)\s+you\b/iu', $personalClaimText) === 1) {
+ return true;
+ }
+ } elseif (self::personalFactualClausesHaveUnsupportedGrounding($personalClaimText, $answerText, $claimContext)) {
  return true;
  }
  $statesMissingEvidence = preg_match(
  '/\b(?:add(?:ing)?|consider|could|did not|does not|do not|explain|include|keep|lack(?:ed|s)?|mention|missing|needs?|omitted|only if|practice|should|try|without|would)\b|\bto enhance\b/iu',
  $sentence
- ) === 1 || $hypotheticalQuestion || $prospectiveInstruction;
+ ) === 1 || $hypotheticalQuestion || $neutralPolarQuestion || $prospectiveInstruction;
 
  if (! $statesMissingEvidence
  && self::betterSampleAnswerHasUnsupportedOutcome($outcomeClaimText, $answerText)) {
@@ -7488,15 +7512,29 @@ PROMPT;
  )
  && preg_match('/["“]([^"”]{3,})["”]/u', $sentence, $quotedEvidence) === 1
  && self::candidateTextContainsPhrase($answerText, $quotedEvidence[1]);
+ $hasExactAnswerQuote = preg_match('/["“]([^"”]{3,})["”]/u', $sentence, $questionEvidence) === 1
+ && self::candidateTextContainsPhrase($answerText, $questionEvidence[1]);
+ $withoutQuestionFocus = preg_replace([
+ '/\bhow\s+(?:(?:the|this)\s+)?(?:candidate|you|they)\s+handl(?:e|ed|ing)\b/iu',
+ '/\b(?:(?:your\s+)?(?:(?:one|saved)\s+){0,2}(?:answer|response)|(?:the\s+)?candidate)\s+(?:(?:directly|clearly|effectively|briefly)\s+)*(?:address(?:es|ed)|describ(?:e|ed|es)|discuss(?:es|ed)|explain(?:s|ed)|outline(?:s|ed))\s+handling\b/iu',
+ '/\b(?:question|prompt)\s+about\s+handl(?:e|ed|ing)\b/iu',
+ '/\b(?:initial|specific)\s+action\s+in\s+handling\b/iu',
+ '/\bapproach\s+to\s+handling\b/iu',
+ '/\bdirectly\s+addresses?\s+handling\b/iu',
+ '/\bactions?\s+taken\s+to\s+handle\b/iu',
+ ], ' ', $sentence) ?? $sentence;
+ $handleOnlyDescribesQuestion = $withoutQuestionFocus !== $sentence
+ && preg_match('/\bhandl(?:e|ed|ing)\b/iu', $withoutQuestionFocus) !== 1;
 
  foreach ($claimPatterns as $pattern) {
  if (preg_match($pattern, $sentence) === 1 && preg_match($pattern, $answerText)!== 1) {
   // "You described how you handled ..." describes the question focus;
   // it is not a new claim that the candidate used the verb "handled".
   // A direct assertion such as "You handled ..." remains rejected.
-  if (($metaAnswerDescription || $quotedQuestionFraming)
+  if (($metaAnswerDescription || $quotedQuestionFraming || $hasExactAnswerQuote)
    && preg_match('/\bhandl(?:e|ed|ing)\b/iu', $sentence) === 1
    && preg_match('/\bhandl(?:e|ed|ing)\b/iu', $contextText) === 1
+   && $handleOnlyDescribesQuestion
    && $pattern === '/\bhandl(?:e|ed|ing)\b/iu') {
    continue;
   }

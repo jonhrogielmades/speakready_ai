@@ -519,6 +519,33 @@ class WeightedReadinessScoringTest extends TestCase
         ]));
     }
 
+    public function test_neutral_yes_no_coaching_question_does_not_claim_an_unreported_action(): void
+    {
+        $answer = [
+            'id' => 8003,
+            'question' => 'Tell me about a time you handled a difficult customer.',
+            'question_type' => 'Behavioral',
+            'answer' => 'I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team. The customer received the item the next day and thanked us for the update.',
+        ];
+
+        $this->assertFalse($this->invokePrivate('providerVisibleTextHasUnsupportedSpecificClaims', [
+            'Did you share specific phrasing when you apologized for the delivery delay?',
+            $answer,
+        ]));
+        $this->assertFalse($this->invokePrivate('providerVisibleTextHasUnsupportedSpecificClaims', [
+            'Would you explain the order-status check in more detail?',
+            $answer,
+        ]));
+        $this->assertTrue($this->invokePrivate('providerVisibleTextHasUnsupportedSpecificClaims', [
+            'When did you resolve the customer issue?',
+            $answer,
+        ]));
+        $this->assertTrue($this->invokePrivate('providerVisibleTextHasUnsupportedSpecificClaims', [
+            'Did you share specific phrasing after you resolved the customer issue?',
+            $answer,
+        ]));
+    }
+
     public function test_clause_level_grounding_rejects_novel_personal_facts_but_allows_explicit_coaching(): void
     {
         $answer = [
@@ -1072,6 +1099,8 @@ class WeightedReadinessScoringTest extends TestCase
             '“I listened to an upset customer” answers the difficult-customer question by describing a direct response to the customer\'s distress; the answer also states what happened afterward.',
             'The excerpt “I listened to an upset customer” successfully answers the question by demonstrating your initial direct action during a difficult interaction.',
             '"I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team" directly shows the actions taken to handle a difficult customer, satisfying the behavioral question.',
+            '“checked the order status, and coordinated with our delivery team” shows specific actions addressing the delivery delay and directly answers how the candidate handled the situation.',
+            '“I listened to an upset customer, apologized for the delivery delay” shows how the candidate responded to the customer’s concern, which fits a question about handling a difficult customer.',
         ] as $groundedStrength) {
             $this->assertFalse($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [$groundedStrength, [$answer]]));
         }
@@ -1089,6 +1118,18 @@ class WeightedReadinessScoringTest extends TestCase
             'improvement_suggestions' => 'In your next answer, explain whether you followed up after the customer thanked you.',
         ], [$answer]]));
 
+        foreach ([
+            '“checked the order status, and coordinated with our delivery team” shows specific actions addressing the delivery delay and directly answers how the candidate handled the situation.',
+            '“I listened to an upset customer, apologized for the delivery delay” shows how the candidate responded to the customer’s concern, which fits a question about handling a difficult customer.',
+        ] as $groundedStrength) {
+            $this->assertSame([], $this->invokePrivate('sessionFeedbackValidationErrors', [[
+                'overall_summary' => 'The candidate listened to an upset customer, apologized for the delivery delay, checked the order status, and the customer received the item the next day and thanked us.',
+                'strengths' => $groundedStrength,
+                'weaknesses' => 'The answer does not describe the customer\'s reaction beyond thanking us, leaving an optional detail about whether the issue was fully resolved.',
+                'improvement_suggestions' => 'In your next answer, explain whether you followed up after the customer thanked you.',
+            ], [$answer]]));
+        }
+
         $this->assertTrue($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [
             'In your next answer, explain any follow-up actions you took after the customer thanked you, such as confirming satisfaction.',
             [$answer],
@@ -1099,6 +1140,10 @@ class WeightedReadinessScoringTest extends TestCase
         ]));
         $this->assertTrue($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [
             'The candidate handled the difficult customer and resolved the issue.',
+            [$answer],
+        ]));
+        $this->assertTrue($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [
+            '“I listened to an upset customer” directly answers how the candidate handled the situation, and the candidate handled an unrelated billing complaint.',
             [$answer],
         ]));
         $this->assertTrue($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [

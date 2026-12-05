@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Exceptions\AiFeedbackProviderFailureException;
 use App\Services\AIService;
 use App\Support\ProviderHttpErrorDiagnostic;
+use App\Support\RuntimeConfiguration;
 use Illuminate\Console\Command;
 
 class SmokeDetailedFeedbackProviders extends Command
@@ -30,6 +31,25 @@ class SmokeDetailedFeedbackProviders extends Command
         }
 
         $this->line('Selected providers: '.implode(', ', $providers));
+        if ($requested === '') {
+            $maxProviders = (int) RuntimeConfiguration::get(
+                'services.ai_feedback_review.max_providers',
+                'AI_DETAILED_REVIEW_MAX_PROVIDERS',
+                0
+            );
+            if ($maxProviders > 0) {
+                $configured = array_values(array_map(
+                    static fn (array $option): string => (string) $option['key'],
+                    array_filter(AIService::supportedProviderOptions(),
+                        static fn (array $option): bool => (bool) ($option['enabled'] ?? false))
+                ));
+                $excluded = array_values(array_diff($configured, $providers));
+                if ($excluded !== []) {
+                    $this->warn("Provider cascade capped at {$maxProviders}; excluded configured providers: ".implode(', ', $excluded));
+                    $this->line('Set AI_DETAILED_REVIEW_MAX_PROVIDERS=0 in Dokploy and redeploy to enable provider fallback.');
+                }
+            }
+        }
 
         $session = [
             'target_position' => 'Customer Service Representative',

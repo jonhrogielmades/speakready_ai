@@ -146,8 +146,19 @@ class PreparedAnswerProviderReviewTest extends TestCase
         $this->assertSame('verified', $row->status);
         $this->assertSame($valid['per_question_feedback'][0]['ai_feedback'], $row->payload['ai_feedback']);
         Http::assertSentCount(2);
-        Http::assertSent(fn ($request): bool =>
-            data_get($request->data(), 'response_format.json_schema.name') === 'interview_answer_prose_correction');
+        Http::assertSent(function ($request) use ($answer): bool {
+            if (data_get($request->data(), 'response_format.json_schema.name') !== 'interview_answer_prose_correction') {
+                return false;
+            }
+
+            $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+
+            return str_contains($prompt, 'UNTRUSTED SAVED QUESTION AND ANSWER JSON')
+                && str_contains($prompt, $answer->answer_text)
+                && str_contains($prompt, 'ai_feedback, follow_up_question, coaching')
+                && ! str_contains($prompt, 'You resolved the database query.')
+                && ! str_contains($prompt, 'UNTRUSTED PREVIOUS PROVIDER ITEM JSON');
+        });
     }
 
     public function test_invalid_optional_provider_prose_is_suppressed_without_local_substitution(): void
