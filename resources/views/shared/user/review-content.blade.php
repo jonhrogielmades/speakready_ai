@@ -1,5 +1,5 @@
 ﻿
-<div class="db-section active animate-fade-up{{ ($isMobile ?? false) ? ' review-shell' : '' }}">
+<div class="db-section active animate-fade-up ai-feedback-page{{ ($isMobile ?? false) ? ' review-shell' : '' }}">
  @php
  $sessionEndedEarly = isset($sessionEndedEarly)? (bool) $sessionEndedEarly: ($sessionRecord->status === 'ended' || (bool) data_get($sessionRecord->action_plan?? [], 'ended_early', false));
  $providerReviewVerified = !($providerReviewPending ?? false);
@@ -9,38 +9,57 @@
  $preparedAnswerCount = count($preparedAnswerReviews);
  $localFeedbackReport = ($providerReviewPending ?? false)
  ? \App\Support\LocalFeedbackReportPresenter::forReport($sessionRecord) : null;
+ $isProviderInterview = ! $sessionEndedEarly && $sessionRecord->status === 'completed' && ! $sessionRecord->game_level_id;
+ $pageHeading = $sessionEndedEarly ? 'Session Review' : ($isProviderInterview ? 'AI Feedback Review' : 'Practice Feedback Review');
+ $reviewState = $sessionEndedEarly ? 'ended' : ($isProviderInterview
+ ? (($providerReviewStatus ?? null) === 'failed' ? 'failed' : (($providerReviewPending ?? false) ? 'pending' : 'ready'))
+ : 'practice');
+ $reviewStateLabel = match ($reviewState) {
+ 'ended' => 'Ended early',
+ 'failed' => 'Provider unavailable',
+ 'pending' => 'AI analysis in progress',
+ 'ready' => 'AI report ready',
+ default => 'Practice review',
+ };
+ $reviewDescription = match ($reviewState) {
+ 'ended' => 'Review the responses saved before this interview ended.',
+ 'failed' => 'Your saved-answer feedback is available while the provider review is unavailable.',
+ 'pending' => 'Your saved answers are ready. AI feedback appears here as the provider finishes its review.',
+ 'ready' => 'Review your interview results, answer feedback, and next steps.',
+ default => 'Review your practice results and answer feedback.',
+ };
  @endphp
- <!-- Feature 2 & 15: Header, Report Info, Export -->
- <div class="mb-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
- <div>
- @if($isMobile ?? false)
- <div class="review-back-button-wrap">
- <a href="{{ route('user.feedback') }}" class="review-back-button"><i class="fa-solid fa-arrow-left"></i><span>Back to Feedback Center</span></a>
+ <header class="ai-feedback-hero" aria-labelledby="ai-feedback-page-title">
+ <div class="ai-feedback-hero-top">
+ <a href="{{ route('user.feedback') }}" class="ai-feedback-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>Feedback Center</span></a>
+ <span class="ai-feedback-session-id">Session #{{ $sessionRecord->id }}</span>
  </div>
- @else
- <a href="{{ route('user.feedback') }}" class="btn btn-link text-decoration-none p-0 mb-2" style="color:#3b82f6;"><i class="fa-solid fa-arrow-left me-2"></i>Back to Feedback Center</a>
+ <div class="ai-feedback-hero-main">
+ <div class="ai-feedback-hero-copy">
+ <span class="ai-feedback-eyebrow"><i class="fa-solid fa-sparkles" aria-hidden="true"></i> Post-interview report</span>
+ <h1 id="ai-feedback-page-title">{{ $pageHeading }}</h1>
+ <p>{{ $reviewDescription }}</p>
+ </div>
+ <span class="ai-feedback-state ai-feedback-state-{{ $reviewState }}" @if($isProviderInterview) data-review-hero-state @endif><i class="fa-solid {{ $reviewState === 'ready' ? 'fa-circle-check' : ($reviewState === 'failed' || $reviewState === 'ended' ? 'fa-circle-exclamation' : 'fa-circle-notch') }}" aria-hidden="true"></i><span data-review-hero-label>{{ $reviewStateLabel }}</span></span>
+ </div>
+ <div class="feedback-report-meta ai-feedback-facts" aria-label="Interview session details">
+ <div><i class="fa-regular fa-calendar" aria-hidden="true"></i><span><small>Date</small><strong>{{ $sessionRecord->created_at->format('M d, Y') }}</strong></span></div>
+ <div><i class="fa-solid fa-layer-group" aria-hidden="true"></i><span><small>Interview</small><strong>{{ $sessionRecord->category->title ?? 'Job Interview' }}</strong></span></div>
+ <div><i class="fa-solid fa-signal" aria-hidden="true"></i><span><small>Difficulty</small><strong>{{ ucfirst($sessionRecord->difficulty ?? 'Intermediate') }}</strong></span></div>
+ <div><i class="fa-regular fa-clock" aria-hidden="true"></i><span><small>Duration</small><strong>{{ floor(($sessionRecord->duration_seconds ?? 0) / 60) }}m {{ ($sessionRecord->duration_seconds ?? 0) % 60 }}s</strong></span></div>
+ </div>
+ <div class="feedback-report-header-actions ai-feedback-actions">
+ <a href="{{ route('interview.human-review.owner', $sessionRecord) }}" class="ai-feedback-action"><i class="fa-solid fa-user-group" aria-hidden="true"></i>Peer and instructor review</a>
+ <button type="button" class="ai-feedback-action" onclick="window.print()"><i class="fa-solid fa-print" aria-hidden="true"></i>Print or save PDF</button>
+ </div>
+ </header>
+
+ @if(session('error') || session('success'))
+ <div class="ai-feedback-flash {{ session('error') ? 'ai-feedback-flash-error' : 'ai-feedback-flash-success' }}" role="{{ session('error') ? 'alert' : 'status' }}">
+ <i class="fa-solid {{ session('error') ? 'fa-circle-exclamation' : 'fa-circle-check' }}" aria-hidden="true"></i>
+ <span>{{ session('error') ?: session('success') }}</span>
+ </div>
  @endif
- <h4 class="text-gradient-primary" style="font-size:1.4rem;font-weight:800;margin-bottom:4px;letter-spacing:0;text-transform:uppercase;">
-<i class="fa-solid fa-file-invoice me-2"></i>{{ $sessionEndedEarly? 'Ended Session Review': 'Detailed Review' }}</h4>
- <div class="d-flex gap-3 mt-2 feedback-report-meta" style="font-size:0.9rem;color:var(--tx3)">
- <span><i class="fa-regular fa-calendar me-1"></i> {{ $sessionRecord->created_at->format('M d, Y') }}</span>
- <span><i class="fa-solid fa-layer-group me-1"></i> {{ $sessionRecord->category->title?? 'Job Interview' }}</span>
- <span><i class="fa-solid fa-signal me-1"></i> {{ ucfirst($sessionRecord->difficulty?? 'Intermediate') }}</span>
- <span><i class="fa-regular fa-clock me-1"></i> {{ floor(($sessionRecord->duration_seconds?? 0) / 60) }}m {{ ($sessionRecord->duration_seconds?? 0) % 60 }}s</span>
- </div>
- </div>
- <div class="text-md-end d-flex gap-4 align-items-center flex-wrap mt-3 mt-md-0 feedback-report-header-actions">
- <a href="{{ route('interview.human-review.owner', $sessionRecord) }}" class="btn btn-outline-primary">Peer and instructor review</a>
- <div class="dropdown mt-2 mt-md-0 d-flex w-100 w-md-auto feedback-report-actions">
- <button class="btn btn-outline-secondary dropdown-toggle flex-grow-1 flex-md-grow-0 btn-shine" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="border-color:var(--bd);color:var(--tx);border-radius:12px;font-weight:600;">
- <i class="fa-solid fa-download me-2"></i>Export
- </button>
- <ul class="dropdown-menu shadow-sm" style="background:var(--sf);border-color:var(--bd)">
- <li><a class="dropdown-item" href="#" style="color:var(--tx)" onclick="event.preventDefault(); window.print();"><i class="fa-solid fa-file-pdf text-danger me-2"></i> PDF Format</a></li>
- </ul>
- </div>
- </div>
- </div>
 
  @if($sessionEndedEarly)
  <div class="early-ended-review-alert mb-4" role="alert">
@@ -60,7 +79,7 @@
  $initialAnswersReady = min($initialAnswerTotal, max(0, (int) ($initialAnswerProgress['verified'] ?? $preparedAnswerCount)));
  $initialAnswerPercent = $initialAnswerTotal > 0 ? (int) round($initialAnswersReady * 100 / $initialAnswerTotal) : 0;
  @endphp
- <div class="alert mb-4" data-detailed-review-status data-review-status-url="{{ route('user.review.status', $sessionRecord) }}" data-review-status="{{ $initialProviderReviewStatus }}" data-summary-preview-ready="{{ ($providerSummaryPreviewReady ?? false) ? 'true' : 'false' }}" style="background:rgba(14,165,233,.08);border:1px solid rgba(14,165,233,.24);color:var(--tx);border-radius:14px;overflow-wrap:anywhere;">
+ <section class="ai-feedback-progress-card" data-detailed-review-status data-review-status-url="{{ route('user.review.status', $sessionRecord) }}" data-review-status="{{ $initialProviderReviewStatus }}" data-summary-preview-ready="{{ ($providerSummaryPreviewReady ?? false) ? 'true' : 'false' }}" aria-label="AI review status">
  <div role="status" aria-live="polite" aria-atomic="true">
  <strong class="d-block mb-1" data-review-status-title>{{ ($providerSummaryPreviewReady ?? false)
  ? 'Provider AI session summary is available below.'
@@ -89,14 +108,19 @@
  <span class="d-block mt-2" data-review-summary-stage style="font-size:.82rem;color:var(--tx3);">Overall AI summary: {{ ($providerSummaryPreviewReady ?? false) ? 'ready' : ($initialProviderReviewStatus === 'failed' ? 'unavailable right now' : 'being prepared') }}</span>
  </div>
  </div>
+ <form method="POST" action="{{ route('user.review.refresh', $sessionRecord) }}" class="ai-feedback-retry-form" data-review-retry @if($initialProviderReviewStatus !== 'failed') hidden @endif>
+ @csrf
+ <button type="submit" class="ai-feedback-retry-button"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i>Retry AI review</button>
+ <span>Your saved answers and preview will remain available.</span>
+ </form>
  <button type="button" class="btn btn-primary" data-review-reload hidden>Show completed review</button>
  <noscript>
  <p>Reload this page later to check whether the provider AI review is ready.</p>
  </noscript>
- </div>
+ </section>
  @once
  @push('scripts')
- <script src="{{ asset('js/detailed-review-status.js?v=9') }}" defer></script>
+ <script src="{{ asset('js/detailed-review-status.js?v=10') }}" defer></script>
  @endpush
  @endonce
  @endif
@@ -124,26 +148,30 @@
 
  @endif
 
- <!-- Answer Breakdown -->
- <h4 class="answer-review-heading" style="color:var(--tx);font-weight:700;margin-bottom:20px;margin-top:40px;">Answer Review</h4>
+ <div class="ai-feedback-section-heading" id="answer-feedback">
+ <span>Question by question</span>
+ <h2 class="answer-review-heading">Answer Review</h2>
+ <p>Open a question to see your saved answer and its feedback.</p>
+ </div>
  <div class="accordion" id="answersAccordion">
  @foreach($sessionRecord->answers as $index => $answer)
  @php
  $headerQuestionText = trim((string) ($answer->question->question_text?? ''));
  @endphp
- <div class="accordion-item premium-panel animate-fade-up answer-review-card" style="margin-bottom:20px;overflow:hidden; animation-delay: {{ 0.5 + ($loop->index * 0.1) }}s; transform: none; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.05), inset 0 1px 1px rgba(255, 255, 255, 0.05);">
+ <div class="accordion-item premium-panel animate-fade-up answer-review-card" style="animation-delay: {{ 0.5 + ($loop->index * 0.1) }}s;">
  <h2 class="accordion-header" id="answer-heading-{{ $index }}">
- <button class="accordion-button collapsed answer-review-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#collapse{{ $index }}" aria-expanded="false" aria-controls="collapse{{ $index }}" style="background:transparent;color:var(--tx);box-shadow:none;padding:20px;">
- <div class="d-flex align-items-center w-100 pe-3 answer-review-header">
- <span class="answer-review-title" style="font-size:1.1rem;">
+ <button class="accordion-button collapsed answer-review-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#collapse{{ $index }}" aria-expanded="false" aria-controls="collapse{{ $index }}">
+ <div class="answer-review-header">
+ <span class="ai-feedback-question-number" aria-hidden="true">{{ $index + 1 }}</span>
+ <span class="answer-review-title">
  <strong>Question {{ $index + 1 }}</strong>
- <small class="answer-review-question-text" style="display:block;color:var(--tx3);font-size:.85rem;font-weight:500;line-height:1.45;margin-top:4px;">{{ $headerQuestionText!== ''? $headerQuestionText: 'Question text unavailable.' }}</small>
+ <small class="answer-review-question-text">{{ $headerQuestionText !== '' ? $headerQuestionText : 'Question text unavailable.' }}</small>
  </span>
  </div>
  </button>
  </h2>
  <div id="collapse{{ $index }}" class="accordion-collapse collapse" aria-labelledby="answer-heading-{{ $index }}" data-bs-parent="#answersAccordion">
- <div class="accordion-body answer-review-body" style="border-top:1px solid var(--bd);padding:24px;">
+ <div class="accordion-body answer-review-body">
  @include('shared.partials.review-answer-detail', [
  'answer' => $answer,
  'sessionRecord' => $sessionRecord,

@@ -58,7 +58,7 @@ class LocalFeedbackOverallReviewTest extends TestCase
                     ->assertSee('query plan')
                     ->assertDontSee('Stale provider summary must stay hidden.')
                     ->assertDontSee('Stale provider strength must stay hidden.')
-                    ->assertDontSee('AI Feedback Review');
+                    ->assertSee('<title>AI Feedback Review</title>', false);
             }
         }
 

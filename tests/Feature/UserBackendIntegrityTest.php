@@ -106,12 +106,13 @@ class UserBackendIntegrityTest extends TestCase
             'status' => 'completed',
         ]);
 
-        $this->actingAs($user)
-            ->get(route('user.review', $session))
+        $pendingResponse = $this->actingAs($user)
+            ->get(route('user.review', $session));
+        $pendingResponse
             ->assertOk()
             ->assertSee('data-review-status="pending"', false)
-            ->assertSee('A provider AI review is being prepared in the background.')
-            ->assertDontSee('Retry AI review');
+            ->assertSee('A provider AI review is being prepared in the background.');
+        $this->assertMatchesRegularExpression('/<form\b[^>]*data-review-retry\b[^>]*\bhidden\b[^>]*>/', $pendingResponse->getContent());
 
         $this->get(route('user.review', $session))
             ->assertOk()

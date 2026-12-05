@@ -34,10 +34,20 @@ function harness(options = {}) {
     const answerBar = { style: { width: '' } };
     const summaryStage = { textContent: '' };
     const reload = eventTarget({ hidden: true });
+    const retry = eventTarget({ hidden: true });
+    const heroLabel = { textContent: '' };
+    const heroIcon = { className: '' };
+    const hero = {
+        className: '',
+        querySelector(selector) {
+            return selector === '[data-review-hero-label]' ? heroLabel : selector === 'i' ? heroIcon : null;
+        },
+    };
     const elements = {
         '[data-review-status-title]': heading,
         '[data-review-status-message]': detail,
         '[data-review-reload]': reload,
+        '[data-review-retry]': retry,
         '[data-review-answer-count]': answerCount,
         '[data-review-answer-track]': answerTrack,
         '[data-review-answer-bar]': answerBar,
@@ -56,7 +66,11 @@ function harness(options = {}) {
     const document = eventTarget({
         hidden: !!options.hidden,
         readyState: 'complete',
-        querySelector() { return options.noPanel ? null : panel; },
+        querySelector(selector) {
+            if (selector === '[data-detailed-review-status]') return options.noPanel ? null : panel;
+            if (selector === '[data-review-hero-state]') return hero;
+            return null;
+        },
     });
     const window = eventTarget({
         navigator: { onLine: options.online !== false },
@@ -117,10 +131,10 @@ function harness(options = {}) {
         now = target;
         await settle();
     }
-    return { window, document, panel, heading, detail, answerCount, answerTrack, answerBar, summaryStage, reload, requests, storage, advance, settle, timers, get reloads() { return reloads; } };
+    return { window, document, panel, hero, heroLabel, heroIcon, heading, detail, answerCount, answerTrack, answerBar, summaryStage, reload, retry, requests, storage, advance, settle, timers, get reloads() { return reloads; } };
 }
 
-test('desktop and mobile show shared review progress without a manual retry control', () => {
+test('desktop and mobile show review progress and a CSRF protected retry form for failures', () => {
     const view = readFileSync(join(root, 'resources/views/shared/user/review-content.blade.php'), 'utf8');
     assert.match(view, /@if\(!\$sessionEndedEarly && \(\$providerReviewPending \?\? false\)\)/);
     assert.match(view, /route\('user\.review\.status', \$sessionRecord\)/);
@@ -129,9 +143,12 @@ test('desktop and mobile show shared review progress without a manual retry cont
     assert.match(view, /data-review-progress role="group"/);
     assert.match(view, /data-review-answer-track role="progressbar"/);
     assert.match(view, /data-review-summary-stage/);
-    assert.doesNotMatch(view, /data-review-retry|Retry AI review/);
+    assert.match(view, /data-review-hero-state/);
+    assert.match(view, /data-review-hero-label/);
+    assert.match(view, /route\('user\.review\.refresh', \$sessionRecord\)/);
+    assert.match(view, /<form\b[^>]*data-review-retry[^>]*>[\s\S]*?@csrf[\s\S]*?Retry AI review[\s\S]*?<\/form>/);
     assert.match(view, /role="status" aria-live="polite" aria-atomic="true"/);
-    assert.match(view, /detailed-review-status\.js\?v=9/);
+    assert.match(view, /detailed-review-status\.js\?v=10/);
     for (const layout of ['desktop', 'mobile']) {
         const wrapper = readFileSync(join(root, `resources/views/${layout}/user/review.blade.php`), 'utf8');
         assert.match(wrapper, /@include\('shared\.user\.review-content'/);
@@ -144,16 +161,23 @@ test('does nothing when there are no pending provider reviews', async () => {
     assert.equal(ui.requests.length, 0);
 });
 
-test('shows local feedback status on failure and keeps checking for automatic recovery', async () => {
+test('failed review offers retry while polling and hides it after automatic recovery', async () => {
     const ui = harness({ responses: [{ status: 'processing' }, { status: 'failed' }, { status: 'pending' }] });
     await ui.advance(0);
     assert.equal(ui.panel.hidden, false);
+    assert.equal(ui.retry.hidden, true);
     await ui.advance(2000);
     assert.equal(ui.panel.hidden, false);
     assert.equal(ui.heading.textContent, 'AI provider review is unavailable right now.');
+    assert.equal(ui.retry.hidden, false);
+    assert.equal(ui.hero.className, 'ai-feedback-state ai-feedback-state-failed');
+    assert.equal(ui.heroLabel.textContent, 'Provider unavailable');
     await ui.advance(15000);
     assert.equal(ui.requests.length, 3);
     assert.equal(ui.heading.textContent, 'AI provider analysis is in progress.');
+    assert.equal(ui.retry.hidden, true);
+    assert.equal(ui.hero.className, 'ai-feedback-state ai-feedback-state-pending');
+    assert.equal(ui.heroLabel.textContent, 'AI analysis in progress');
 });
 
 test('reads status without mutations and refreshes automatically after processing and pending', async () => {
@@ -167,6 +191,9 @@ test('reads status without mutations and refreshes automatically after processin
     await ui.advance(7000);
     assert.equal(ui.reloads, 1);
     assert.equal(ui.panel.hidden, true);
+    assert.equal(ui.retry.hidden, true);
+    assert.equal(ui.hero.className, 'ai-feedback-state ai-feedback-state-ready');
+    assert.equal(ui.heroLabel.textContent, 'AI report ready');
     await ui.advance(180000);
     assert.equal(ui.requests.length, 3);
 });
@@ -248,6 +275,7 @@ test('falls back to an explicit reload if persistent guards are unavailable', as
 test('an initial failed review shows available feedback and keeps polling', async () => {
     const ui = harness({ status: 'failed' });
     assert.equal(ui.heading.textContent, 'AI provider review is unavailable right now.');
+    assert.equal(ui.retry.hidden, false);
     await ui.advance(0);
     assert.equal(ui.requests.length, 1);
 });
@@ -257,6 +285,7 @@ test('a failed result keeps polling and shows the message as plain text', async 
     await ui.advance(0);
     assert.equal(ui.requests.length, 1);
     assert.equal(ui.detail.textContent, '<img src=x onerror=alert(1)>');
+    assert.equal(ui.retry.hidden, false);
     await ui.advance(15000);
     assert.equal(ui.requests.length, 2);
 });

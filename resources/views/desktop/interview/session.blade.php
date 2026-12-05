@@ -340,13 +340,13 @@
  <h4 id="finishTransitionTitle" class="finish-review-title">Analyzing Your <span>Response...</span></h4>
  <p id="finishTransitionMessage" class="finish-review-subtitle">Please wait while we finalize your interview report.</p>
  </div>
-<div class="finish-review-progress" aria-label="Detailed review preparation estimate">
+<div class="finish-review-progress" aria-label="AI feedback review preparation estimate">
 <div class="finish-review-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 <span id="finishReviewProgressBar" class="finish-review-progress-bar"></span>
 </div>
 <strong id="finishReviewProgressPercent" class="finish-review-progress-percent">0%</strong>
 </div>
- <div id="finishReviewChecklist" class="finish-review-checklist" aria-label="Feedback detailed review preparation">
+ <div id="finishReviewChecklist" class="finish-review-checklist" aria-label="AI feedback review preparation">
  <div class="finish-review-check-row" data-feedback-step="responses">
  <span class="finish-review-row-icon"><i class="fa-solid fa-file-lines"></i></span>
  <span class="finish-review-row-copy">
@@ -382,7 +382,7 @@
  <div class="finish-review-check-row" data-feedback-step="review">
  <span class="finish-review-row-icon"><i class="fa-solid fa-chart-line"></i></span>
  <span class="finish-review-row-copy">
- <strong>Detailed review</strong>
+ <strong>AI feedback review</strong>
  <small data-feedback-detail>Scores, coaching notes, and next steps</small>
  </span>
  <span class="finish-review-row-check" aria-label="Pending"><i class="fa-solid fa-check"></i></span>
@@ -395,7 +395,7 @@
 </div>
 <div class="finish-review-actions">
 <button type="button" id="finishViewReviewButton" class="finish-view-review-button finish-review-primary-button" onclick="viewDetailedReview()" disabled aria-disabled="true" hidden>
-<span class="finish-review-button-label">View Detailed Review</span>
+<span class="finish-review-button-label">View Feedback</span>
 </button>
 </div>
  <div class="finish-recovery-actions">
@@ -6880,7 +6880,7 @@ button.setAttribute('aria-disabled', ready? 'false': 'true');
 button.classList.toggle('is-ready', Boolean(ready));
 button.classList.remove('is-navigating');
 const label = button.querySelector('.finish-review-button-label');
-if (label) label.textContent = 'View Detailed Review';
+if (label) label.textContent = 'View Feedback';
 }
 
 function resetFinishReviewLoading() {
@@ -6999,11 +6999,11 @@ completeFinishReviewChecklist();
 setFinishReviewProgress(98);
 const title = document.getElementById('finishTransitionTitle');
 const message = document.getElementById('finishTransitionMessage');
-if (title) title.innerHTML = 'Detailed Review <span>Ready</span>';
-if (message) message.textContent = 'Your interview report is ready. Preparing the detailed review page...';
+if (title) title.innerHTML = 'AI Feedback <span>Ready</span>';
+if (message) message.textContent = 'Your interview report is ready. Preparing the AI Feedback Review page...';
 await waitForFinishReviewWarmup(prefetchFinishReviewPage(redirectUrl));
 setFinishReviewProgress(100);
-if (message) message.textContent = 'Your interview report is ready. Open the detailed review to see scores, coaching notes, and next steps.';
+if (message) message.textContent = 'Your interview report is ready. Open AI Feedback Review to see scores, coaching notes, and next steps.';
 setFinishViewReviewReady(true, redirectUrl);
 document.getElementById('finishViewReviewButton')?.focus();
 }

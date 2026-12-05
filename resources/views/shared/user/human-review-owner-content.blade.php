@@ -1,5 +1,5 @@
 <div class="container py-4" style="max-width:1100px;color:var(--tx);">
-    <a href="{{ route('user.review', $session) }}" class="btn btn-link px-0">Back to detailed review</a>
+    <a href="{{ route('user.review', $session) }}" class="btn btn-link px-0">Back to AI Feedback Review</a>
     <h1 class="h3 fw-bold mb-2">Peer and instructor review</h1>
     <p style="color:var(--tx2);">Upload a video of an answer, then invite a SpeakReady account to grade it. Only you and active invited reviewers can watch the private video and read its saved transcript.</p>
 

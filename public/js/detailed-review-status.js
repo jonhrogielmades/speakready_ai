@@ -1,4 +1,4 @@
-// Detailed Review provider progress and saved local total score: 2026-11-23.
+// AI Feedback Review provider progress and saved local total score.
 (function () {
     'use strict';
 
@@ -14,6 +14,10 @@
         var answerTrack = panel.querySelector('[data-review-answer-track]');
         var answerBar = panel.querySelector('[data-review-answer-bar]');
         var summaryStage = panel.querySelector('[data-review-summary-stage]');
+        var retry = panel.querySelector('[data-review-retry]');
+        var hero = document.querySelector('[data-review-hero-state]');
+        var heroLabel = hero && hero.querySelector('[data-review-hero-label]');
+        var heroIcon = hero && hero.querySelector('i');
         var statusUrl;
         var timer = null;
         var request = null;
@@ -29,6 +33,18 @@
         function setText(heading, detail) {
             if (title) title.textContent = heading;
             if (message) message.textContent = detail;
+        }
+
+        function setRetryVisible(visible) {
+            if (retry) retry.hidden = !visible;
+        }
+
+        function setHeroState(status) {
+            if (!hero) return;
+            var state = status === 'failed' ? 'failed' : status === 'verified' ? 'ready' : 'pending';
+            hero.className = 'ai-feedback-state ai-feedback-state-' + state;
+            if (heroLabel) heroLabel.textContent = state === 'failed' ? 'Provider unavailable' : state === 'ready' ? 'AI report ready' : 'AI analysis in progress';
+            if (heroIcon) heroIcon.className = 'fa-solid ' + (state === 'failed' ? 'fa-circle-exclamation' : state === 'ready' ? 'fa-circle-check' : 'fa-circle-notch');
         }
 
         function updateProgress(result) {
@@ -61,6 +77,7 @@
             panel.hidden = true;
             panel.setAttribute('aria-hidden', 'true');
             if (reload) reload.hidden = true;
+            setRetryVisible(false);
         }
 
         function pause() {
@@ -208,6 +225,9 @@
                 throw new Error('Invalid review status');
             }
             failures = 0;
+            panel.dataset.reviewStatus = result.status;
+            setRetryVisible(result.status === 'failed');
+            setHeroState(result.status);
             updateProgress(result);
             var detail = typeof result.message === 'string' ? result.message.trim().slice(0, 500) : '';
             if (result.status === 'verified') {
@@ -276,8 +296,12 @@
 
         if (panel.dataset.reviewStatus === 'failed') {
             var initialDetail = message ? message.textContent.trim() : '';
+            setRetryVisible(true);
+            setHeroState('failed');
             showFailedProvider(initialDetail);
         } else {
+            setRetryVisible(false);
+            setHeroState(panel.dataset.reviewStatus);
             showPanel();
         }
         document.addEventListener('visibilitychange', resume);

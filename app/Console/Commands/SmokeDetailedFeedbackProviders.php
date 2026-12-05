@@ -49,6 +49,7 @@ class SmokeDetailedFeedbackProviders extends Command
         $started = microtime(true);
         try {
             $feedback = AIService::generateFeedback($session, $answers, $providers[0], $requested !== '', false, [
+                'module' => 'feedback_smoke',
                 'require_provider_narratives' => true,
                 'allow_provider_completion' => ! $answerOnly,
                 'answer_only_completion' => $answerOnly,
@@ -98,7 +99,10 @@ class SmokeDetailedFeedbackProviders extends Command
                         $this->line(mb_substr((string) json_encode(
                             $candidate['session_feedback'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
                         ), 0, 2500));
-                    } : null
+                    } : null,
+                    'feedback_smoke',
+                    null,
+                    $requested !== '' ? $requested : null
                 );
                 $summaryProvider = AIService::normalizeProviderKey($summary['_provider_key'] ?? null);
                 $sessionFeedback = $summary['session_feedback'] ?? null;

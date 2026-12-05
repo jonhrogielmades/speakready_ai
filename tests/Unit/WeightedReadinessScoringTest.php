@@ -484,6 +484,14 @@ class WeightedReadinessScoringTest extends TestCase
             'You clearly described how you handled a difficult customer by saying, "I listened to an upset customer."',
             $answer,
         ]));
+        $this->assertFalse($this->invokePrivate('providerVisibleTextHasUnsupportedSpecificClaims', [
+            'You directly addressed the question about handling a difficult customer. Your quote "listened to an upset customer" highlights your initial action. This helps the interviewer understand your exact response.',
+            $answer,
+        ]));
+        $this->assertTrue($this->invokePrivate('providerVisibleTextHasUnsupportedSpecificClaims', [
+            'You directly addressed the question about handling a difficult customer and resolved the issue.',
+            $answer,
+        ]));
         $this->assertFalse($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [
             'You provided a strong answer that clearly addressed the question about handling a difficult customer.',
             [$answer],
@@ -1057,13 +1065,26 @@ class WeightedReadinessScoringTest extends TestCase
         foreach ([
             'The excerpt “I listened to an upset customer” directly shows the candidate’s initial action in handling a difficult customer, fulfilling the behavioral question.',
             'Excerpt "I listened to an upset customer" shows the candidate\'s approach to handling a difficult customer, directly answering the question.',
+            '“I listened to an upset customer” directly answers how the candidate handled a difficult customer by describing an action in that interaction.',
+            '“I listened to an upset customer” directly addresses handling a difficult customer, and the answer also states the actions and outcome.',
+            '“I listened to an upset customer” directly addresses the difficult-customer question, and the answer also states your actions and what happened afterward.',
+            '“I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team.” This directly answers how you handled the difficult customer by describing your actions.',
+            '“I listened to an upset customer” answers the difficult-customer question by describing a direct response to the customer\'s distress; the answer also states what happened afterward.',
+            'The excerpt “I listened to an upset customer” successfully answers the question by demonstrating your initial direct action during a difficult interaction.',
+            '"I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team" directly shows the actions taken to handle a difficult customer, satisfying the behavioral question.',
         ] as $groundedStrength) {
             $this->assertFalse($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [$groundedStrength, [$answer]]));
         }
 
+        $quotedCandidateFact = '“I listened to an upset customer” directly addresses the difficult-customer question, and the answer also states your actions and what happened afterward.';
+        $inventedQuotedFact = '“I calmly explained the solution to an upset customer” directly addresses the difficult-customer question.';
+        $claimContext = $answer['answer'].' '.$answer['question'];
+        $this->assertFalse($this->invokePrivate('personalFactualClausesHaveUnsupportedGrounding', [$quotedCandidateFact, $answer['answer'], $claimContext]));
+        $this->assertTrue($this->invokePrivate('personalFactualClausesHaveUnsupportedGrounding', [$inventedQuotedFact, $answer['answer'], $claimContext]));
+
         $this->assertSame([], $this->invokePrivate('sessionFeedbackValidationErrors', [[
             'overall_summary' => 'The candidate listened to an upset customer, apologized for the delivery delay, checked the order status, and the customer received the item the next day and thanked us.',
-            'strengths' => 'The excerpt “I listened to an upset customer” directly shows the candidate’s initial action in handling a difficult customer, fulfilling the behavioral question.',
+            'strengths' => '“I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team.” This directly answers how you handled the difficult customer by describing your actions.',
             'weaknesses' => 'The answer does not describe the customer\'s reaction beyond thanking us, leaving an optional detail about whether the issue was fully resolved.',
             'improvement_suggestions' => 'In your next answer, explain whether you followed up after the customer thanked you.',
         ], [$answer]]));
@@ -1074,6 +1095,22 @@ class WeightedReadinessScoringTest extends TestCase
         ]));
         $this->assertTrue($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [
             'The excerpt “I listened to an upset customer” shows the candidate’s Salesforce expertise in handling the customer.',
+            [$answer],
+        ]));
+        $this->assertTrue($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [
+            'The candidate handled the difficult customer and resolved the issue.',
+            [$answer],
+        ]));
+        $this->assertTrue($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [
+            'You direct the delivery team to resolve the issue.',
+            [$answer],
+        ]));
+        $this->assertTrue($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [
+            '“I apologized for the delivery delay” shows a direct response to the problem the customer was upset about, which fits a question about handling a difficult customer.',
+            [$answer],
+        ]));
+        $this->assertTrue($this->invokePrivate('sessionFeedbackHasUnsupportedSpecificClaims', [
+            'Excerpt: "I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team." This directly shows the steps taken to address a difficult customer and leads to the positive outcome of the customer receiving the item and thanking us.',
             [$answer],
         ]));
     }

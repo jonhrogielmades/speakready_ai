@@ -221,6 +221,41 @@ class PreparedAnswerProviderReviewTest extends TestCase
             && data_get($request->data(), 'max_tokens') === 1400);
     }
 
+    public function test_prepared_summary_can_isolate_a_selected_provider_for_smoke_checks(): void
+    {
+        [, $session, , $answer] = $this->savedAnswerFixture();
+        putenv('GROQ_API_KEY=groq_test_token');
+        $_ENV['GROQ_API_KEY'] = $_SERVER['GROQ_API_KEY'] = 'groq_test_token';
+
+        $evidence = 'I inspected the query plan, compared row estimates, and verified index usage';
+        $summary = [
+            'overall_summary' => 'The database query answer described query plan and index usage checks. The next focus is the final result of those checks.',
+            'strengths' => 'The answer says "'.$evidence.'", which shows the database query approach.',
+            'weaknesses' => 'The database query answer does not state what the row estimate or index checks showed.',
+            'improvement_suggestions' => 'Keep the query plan and index details, then add the true finding from those checks.',
+        ];
+        Http::fakeSequence()
+            ->push($this->openAiResponse($this->answerPayload($answer)))
+            ->push($this->openAiResponse(['session_feedback' => $summary]));
+
+        $prepared = app(PreparedAnswerReviewService::class);
+        $this->app->call([new GenerateAnswerProviderFeedback($session->id, $answer->id), 'handle']);
+
+        $review = AIService::generatePreparedReviewSummary(
+            $prepared->sessionData($session),
+            [$prepared->answerData($answer)],
+            $prepared->preparedReviewsForSession($session),
+            30,
+            onlyProvider: 'groq'
+        );
+
+        $this->assertSame('groq', $review['_provider_key']);
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request): bool =>
+            str_starts_with($request->url(), 'https://api.groq.com/openai/v1/chat/completions')
+            && data_get($request->data(), 'response_format.json_schema.name') === 'interview_session_feedback');
+    }
+
     public function test_last_prepared_answer_resumes_a_completed_unverified_review(): void
     {
         [$user, $session, , $answer] = $this->savedAnswerFixture();

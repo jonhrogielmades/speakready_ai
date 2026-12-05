@@ -12,6 +12,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class PostInterviewAiFeedbackReviewTest extends TestCase
@@ -70,6 +71,11 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
             ->assertStatus(202)
             ->assertJsonPath('redirect_url', route('user.review', $session));
 
+        $this->actingAs($user)->get(route('user.progress'))
+            ->assertOk()
+            ->assertSee('View Feedback')
+            ->assertSee('href="'.route('user.review', $session).'"', false);
+
         Feedback::create([
             'interview_session_id' => $session->id,
             'strengths' => 'Stale provider summary must stay hidden.',
@@ -83,20 +89,21 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
                 ->withHeader('User-Agent', $this->userAgent($device))
                 ->get(route('user.review', $session));
 
-            $response->assertOk()
+            $this->assertReviewPageShell($response->assertOk());
+            $this->assertRetryFormState($response, false);
+            $response
                 ->assertSee('Your feedback is available below.')
                 ->assertSee('Overall Feedback Preview')
                 ->assertSee('Overall Answer Summary')
                 ->assertSee('Local feedback preview')
                 ->assertSee('query plan')
-                ->assertDontSee('AI Feedback Review')
                 ->assertDontSee('Stale provider summary must stay hidden.');
         }
 
         Http::assertNothingSent();
     }
 
-    public function test_failed_provider_review_keeps_local_feedback_visible_without_manual_retry(): void
+    public function test_failed_provider_review_keeps_local_feedback_visible_and_offers_retry(): void
     {
         [$user, $session] = $this->fixture();
 
@@ -108,16 +115,17 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
         ]);
 
         foreach (['desktop', 'mobile'] as $device) {
-            $this->actingAs($user)
+            $response = $this->actingAs($user)
                 ->withHeader('User-Agent', $this->userAgent($device))
-                ->get(route('user.review', $session))
-                ->assertOk()
-                ->assertDontSee('Retry AI review')
+                ->get(route('user.review', $session));
+
+            $this->assertReviewPageShell($response->assertOk());
+            $this->assertRetryFormState($response, true);
+            $response
                 ->assertSee('Overall Feedback Preview')
                 ->assertSee('Overall Answer Summary')
                 ->assertSee('Local feedback preview')
-                ->assertSee('query plan')
-                ->assertDontSee('AI Feedback Review');
+                ->assertSee('query plan');
         }
 
         Http::assertNothingSent();
@@ -140,10 +148,13 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
         $this->assertSame('verified', $session->fresh()->feedback_status);
 
         foreach (['desktop', 'mobile'] as $device) {
-            $this->actingAs($user)
+            $response = $this->actingAs($user)
                 ->withHeader('User-Agent', $this->userAgent($device))
-                ->get(route('user.review', $session))
-                ->assertOk()
+                ->get(route('user.review', $session));
+
+            $this->assertReviewPageShell($response->assertOk());
+            $response->assertDontSee('data-review-retry', false);
+            $response
                 ->assertSee('AI Feedback Review')
                 ->assertSee('Overall Review')
                 ->assertDontSee('Local feedback preview')
@@ -177,17 +188,46 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
         ]);
 
         foreach (['desktop', 'mobile'] as $device) {
-            $this->actingAs($user)
+            $response = $this->actingAs($user)
                 ->withHeader('User-Agent', $this->userAgent($device))
-                ->get(route('user.review', $session))
-                ->assertOk()
-                ->assertDontSee('Retry AI review')
+                ->get(route('user.review', $session));
+
+            $this->assertReviewPageShell($response->assertOk());
+            $this->assertRetryFormState($response, false);
+            $response
                 ->assertSee('Overall Feedback Preview')
                 ->assertSee('Local feedback preview')
-                ->assertDontSee('AI Feedback Review')
                 ->assertDontSee('Across the database query answer, the response used specific database query details.')
                 ->assertDontSee('Tampered local narrative must never appear as provider feedback.');
         }
+    }
+
+    public function test_review_page_is_private_to_the_session_owner(): void
+    {
+        [$owner, $session] = $this->fixture();
+        $otherUser = User::factory()->create(['status' => 'active', 'is_admin' => false]);
+
+        $this->actingAs($owner)->postJson(route('interview.finish'), ['session_id' => $session->id])
+            ->assertStatus(202);
+
+        $this->actingAs($otherUser)->get(route('user.review', $session))->assertNotFound();
+        $this->actingAs($otherUser)->get(route('user.review.status', $session))->assertNotFound();
+    }
+
+    private function assertReviewPageShell(TestResponse $response): void
+    {
+        $response->assertSee('<title>AI Feedback Review</title>', false);
+        $this->assertMatchesRegularExpression(
+            '/<h1\b[^>]*>[\s\S]*?AI Feedback Review[\s\S]*?<\/h1>/i',
+            $response->getContent()
+        );
+    }
+
+    private function assertRetryFormState(TestResponse $response, bool $visible): void
+    {
+        $this->assertMatchesRegularExpression('/<form\b[^>]*data-review-retry\b[^>]*>/', $response->getContent());
+        preg_match('/<form\b[^>]*data-review-retry\b[^>]*>/', $response->getContent(), $matches);
+        $this->assertSame(! $visible, (bool) preg_match('/\bhidden\b/', $matches[0]));
     }
 
     private function fixture(): array

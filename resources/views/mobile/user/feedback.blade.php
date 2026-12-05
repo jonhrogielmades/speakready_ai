@@ -101,7 +101,7 @@
  @if($latestFeedbackSession)
  <a href="{{ route('user.review', $latestFeedbackSession->id) }}" class="feedback-summary-action">
  <i class="fa-solid fa-chart-simple" aria-hidden="true"></i>
- Detailed review
+ AI Feedback Review
  </a>
  @endif
  </div>
@@ -169,7 +169,7 @@
  { element: '#feedbackAiSummary', popover: { title: 'Evidence-Based Summary', description: 'Review the latest score, rating, scenario, summary, and how many answers have supporting proof.', side: 'bottom', align: 'start' }},
  { element: '.feedback-metric-grid', popover: { title: 'Category Breakdown', description: 'Scan the latest category scores to spot which interview skills are strongest or need attention.', side: 'top', align: 'start' }},
  { element: '#feedbackReliability', popover: { title: 'Proof And Reliability', description: 'Check how reliable this review is, how many answers have evidence quotes, and which points need practice.', side: 'top', align: 'start' }},
- { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open the detailed review for the latest interview.', side: 'top', align: 'start' }},
+ { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open AI Feedback Review for the latest interview.', side: 'top', align: 'start' }},
  { element: '#feedbackAiSummary .feedback-feature-empty', popover: { title: 'Unlock Summary', description: 'Complete a mock interview to generate your AI feedback summary.', side: 'top', align: 'start' }},
  { element: '#card-practice-history', popover: { title: 'Practice History', description: 'Review completed interviews, scores, and saved feedback using the same session layout as Reports.', side: 'top', align: 'start' }},
  { element: '#card-practice-history .sr-session-card-polished', popover: { title: 'Open Review', description: 'Use each session card to open feedback or delete an old interview session.', side: 'top', align: 'center' }},
@@ -181,7 +181,7 @@
  { element: '#feedbackAiSummary', popover: { title: 'Evidence-Based Summary', description: 'Review the latest score, rating, scenario, summary, and how many answers have supporting proof.', side: 'bottom', align: 'start' }},
  { element: '.feedback-metric-grid', popover: { title: 'Category Breakdown', description: 'Scan the latest category scores to spot which interview skills are strongest or need attention.', side: 'top', align: 'start' }},
  { element: '#feedbackReliability', popover: { title: 'Proof And Reliability', description: 'Check how reliable this review is, how many answers have evidence quotes, and which points need practice.', side: 'top', align: 'start' }},
- { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open the detailed review for the latest interview.', side: 'top', align: 'start' }},
+ { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open AI Feedback Review for the latest interview.', side: 'top', align: 'start' }},
  { element: '#feedbackAiSummary .feedback-feature-empty', popover: { title: 'Unlock Summary', description: 'Complete a mock interview to generate your AI feedback summary.', side: 'top', align: 'start' }},
  { element: '#card-practice-history', popover: { title: 'Practice History', description: 'Review completed interviews, scores, and saved feedback using the same session layout as Reports.', side: 'top', align: 'start' }},
  { element: '#card-practice-history .sr-session-card-polished', popover: { title: 'Open Review', description: 'Use each session card to open feedback or delete an old interview session.', side: 'top', align: 'center' }},

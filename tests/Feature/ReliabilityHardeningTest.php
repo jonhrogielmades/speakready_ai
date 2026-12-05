@@ -992,7 +992,7 @@ class ReliabilityHardeningTest extends TestCase
  $this->actingAs($user)
  ->get(route('user.review', $session->id))
  ->assertOk()
- ->assertSee('Ended Session Review')
+ ->assertSee('Session Review')
  ->assertSee('No feedback is available for this session.')
  ->assertSee('Final draft answer saved before ending.')
  ->assertSee('This answer was saved, but it was not assessed because the interview ended early.')
@@ -2468,12 +2468,13 @@ class ReliabilityHardeningTest extends TestCase
  'improvement_suggestions' => 'Add a concrete result metric.',
  ]);
 
- $this->actingAs($user)
- ->get(route('user.review', $session))
+ $pendingResponse = $this->actingAs($user)
+ ->get(route('user.review', $session));
+ $pendingResponse
  ->assertOk()
  ->assertSee('Your feedback is available below.')
- ->assertDontSee('Retry AI review')
  ->assertDontSee('The answer included relevant ownership and handoff evidence.');
+ $this->assertMatchesRegularExpression('/<form\b[^>]*data-review-retry\b[^>]*\bhidden\b[^>]*>/', $pendingResponse->getContent());
 
  $this->assertNull(
  data_get($answer->fresh()->coaching_feedback, 'version')
@@ -2521,7 +2522,7 @@ class ReliabilityHardeningTest extends TestCase
  $this->actingAs($user)
  ->get(route('user.review', $session))
  ->assertOk()
- ->assertSee('Detailed Review')
+ ->assertSee('AI Feedback Review')
  ->assertSee('Your feedback is available below.')
  ->assertDontSee('Saved feedback remains visible.')
  ->assertDontSee('Score Breakdown')
@@ -2721,7 +2722,7 @@ class ReliabilityHardeningTest extends TestCase
  ->withSession(['active_interview_provider' => 'openai'])
  ->get(route('user.review', $session))
  ->assertOk()
- ->assertSee('Detailed Review')
+ ->assertSee('AI Feedback Review')
  ->assertDontSee('Score version', false);
 
  $score = Score::where('interview_session_id', $session->id)->firstOrFail();
