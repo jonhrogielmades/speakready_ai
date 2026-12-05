@@ -323,4 +323,29 @@ class InterviewQuestionTypePromptTest extends TestCase
         $this->assertSame([], $result['attempted_providers']);
         Http::assertNothingSent();
     }
+
+    public function test_expired_question_generation_deadline_skips_provider_attempts(): void
+    {
+        AiProvider::create([
+            'name' => 'OpenAI',
+            'api_endpoint' => 'https://api.openai.com/v1/chat/completions/',
+            'api_key' => Crypt::encryptString('test-openai-key'),
+            'status' => 'active',
+        ]);
+        Http::fake(['api.openai.com/*' => Http::response(['questions' => ['How would you debug a Developer API?']])]);
+
+        $result = AIService::generateQuestionsWithProvider(
+            3,
+            'Developer',
+            'medium',
+            'Job Interview',
+            'openai',
+            requestOptions: ['request_deadline_at' => microtime(true) - 1]
+        );
+
+        $this->assertFalse($result['complete']);
+        $this->assertSame([], $result['questions']);
+        $this->assertSame([], $result['attempted_providers']);
+        Http::assertNothingSent();
+    }
 }

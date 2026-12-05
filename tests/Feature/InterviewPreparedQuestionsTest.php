@@ -12,11 +12,88 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class InterviewPreparedQuestionsTest extends TestCase
 {
     use RefreshDatabase;
+
+    public static function supportedQuestionCounts(): array
+    {
+        return [
+            'one question' => [1],
+            'three questions' => [3],
+            'five questions' => [5],
+            'ten questions' => [10],
+        ];
+    }
+
+    #[DataProvider('supportedQuestionCounts')]
+    public function test_each_selected_count_is_prepared_in_the_session_and_bank_before_the_first_answer(int $count): void
+    {
+        Setting::setVal('int_max_questions', 10, 'interview', 'integer');
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $category = $this->category();
+        $this->provider();
+
+        $questions = array_slice($this->preparedQuestionTexts(), 0, $count);
+        $offset = 0;
+        $batchSizes = [];
+        $providerRequests = 0;
+        Http::fake(['api.openai.com/*' => function ($request) use ($questions, &$offset, &$batchSizes, &$providerRequests) {
+            $providerRequests++;
+            $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+            if (preg_match('/Generate\s+(\d+)\s+mock interview questions/i', $prompt, $match)) {
+                $size = (int) $match[1];
+                $batchSizes[] = $size;
+                $batch = array_slice($questions, $offset, $size);
+                $offset += count($batch);
+
+                return $this->providerResponse(json_encode(['questions' => $batch]));
+            }
+
+            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.');
+        }]);
+
+        $this->actingAs($user)
+            ->from(route('interview.setup'))
+            ->post(route('interview.start'), array_merge($this->startPayload($category), ['num_questions' => $count]))
+            ->assertRedirect(route('interview.session'));
+
+        $session = InterviewSession::where('user_id', $user->id)->sole();
+        $sessionQuestions = Question::where('interview_session_id', $session->id)->orderBy('id')->get();
+        $bank = Question::whereNull('interview_session_id')
+            ->where('category_id', $category->id)
+            ->where('source_type', 'ai_generated')
+            ->orderBy('id')
+            ->get();
+
+        $this->assertCount($count + 1, $sessionQuestions);
+        $this->assertSame('real_interview_opening', $sessionQuestions->first()->source_type);
+        $this->assertSame($questions, $sessionQuestions->skip(1)->pluck('question_text')->all());
+        $this->assertCount($count, $bank);
+        $this->assertSame($questions, $bank->pluck('question_text')->all());
+        $this->assertSame([$count], $batchSizes);
+
+        $requestsBeforeAnswer = $providerRequests;
+        Setting::setVal('int_follow_up', false, 'interview', 'boolean');
+        $this->actingAs($user)
+            ->withSession(['active_interview_id' => $session->id])
+            ->postJson(route('interview.chatReply'), [
+                'session_id' => $session->id,
+                'question_id' => $sessionQuestions->first()->id,
+                'answer_text' => 'I spent my weekend learning to grow tomatoes in my garden.',
+                'response_mode' => 'text',
+            ])
+            ->assertOk()
+            ->assertJsonPath('next_question_id', $sessionQuestions->get(1)->id)
+            ->assertJsonPath('next_question_text', $questions[0]);
+
+        $this->assertSame($requestsBeforeAnswer, $providerRequests);
+        $this->assertSame($count + 1, Question::where('interview_session_id', $session->id)->count());
+        $this->assertSame($count, Question::whereNull('interview_session_id')->where('category_id', $category->id)->count());
+    }
 
     public function test_selected_ten_questions_are_prepared_and_saved_to_the_admin_bank(): void
     {
@@ -25,18 +102,7 @@ class InterviewPreparedQuestionsTest extends TestCase
         $category = $this->category();
         $this->provider();
 
-        $questions = [
-            'How would you diagnose a slow database query in a Developer API?',
-            'How would you test a Developer API change before deploying it to production?',
-            'How would you troubleshoot a deployment failure in a Developer workflow?',
-            'How would you validate sensitive user data handling in a Developer web application?',
-            'How would you diagnose an intermittent API timeout as a Developer?',
-            'How would you design and test a rollback plan for a Developer release?',
-            'How would you verify a database migration before a Developer deployment?',
-            'How would you monitor an API after a Developer feature release?',
-            'How would you diagnose and fix a concurrency bug in a Developer service?',
-            'How would you validate input and error handling in a Developer API?',
-        ];
+        $questions = $this->preparedQuestionTexts();
         $offset = 0;
         $batchSizes = [];
         $prompts = [];
@@ -117,6 +183,84 @@ class InterviewPreparedQuestionsTest extends TestCase
         $this->assertSame($requestsBeforeAnswer, count($prompts));
         $this->assertSame(11, Question::where('interview_session_id', $session->id)->count());
         $this->assertSame(10, Question::whereNull('interview_session_id')->where('category_id', $category->id)->count());
+    }
+
+    public function test_mixed_question_types_are_balanced_in_one_generation_batch_and_saved_with_their_types(): void
+    {
+        Setting::setVal('int_max_questions', 10, 'interview', 'integer');
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $category = $this->category();
+        $this->provider();
+
+        $questions = [
+            'How would you diagnose a slow database query in a Developer API?',
+            'Tell me about a time you worked with another Developer to resolve an API requirement conflict?',
+            'How would you test a Developer API change before deploying it to production?',
+            'Describe a time you explained a software design tradeoff to your Developer team?',
+            'How would you troubleshoot a deployment failure in a Developer workflow?',
+            'Share a time you coordinated with a Developer teammate to finish a software release under a deadline?',
+            'How would you validate sensitive user data handling in a Developer web application?',
+            'Tell me about a time you learned from a code review in a Developer project?',
+            'How would you diagnose an intermittent API timeout as a Developer?',
+            'Describe a time you found and fixed a defect during a Developer team project?',
+        ];
+        $generationRequests = 0;
+        $batchSizes = [];
+        Http::fake(['api.openai.com/*' => function ($request) use ($questions, &$generationRequests, &$batchSizes) {
+            $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+            if (preg_match('/Generate\s+(\d+)\s+mock interview questions/i', $prompt, $match)) {
+                $generationRequests++;
+                $batchSizes[] = (int) $match[1];
+
+                return $this->providerResponse(json_encode(['questions' => $questions]));
+            }
+
+            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.');
+        }]);
+
+        $this->actingAs($user)
+            ->from(route('interview.setup'))
+            ->post(route('interview.start'), array_merge($this->startPayload($category), [
+                'question_types' => ['Technical', 'Behavioral'],
+            ]))
+            ->assertRedirect(route('interview.session'));
+
+        $session = InterviewSession::where('user_id', $user->id)->sole();
+        $sessionQuestions = Question::where('interview_session_id', $session->id)->orderBy('id')->get()->skip(1)->values();
+        $bank = Question::whereNull('interview_session_id')
+            ->where('category_id', $category->id)
+            ->where('source_type', 'ai_generated')
+            ->get();
+
+        $this->assertSame(1, $generationRequests);
+        $this->assertSame([10], $batchSizes);
+        $this->assertCount(10, $sessionQuestions);
+        $this->assertCount(10, $bank);
+        $this->assertSame(5, $sessionQuestions->where('type', 'Technical')->count());
+        $this->assertSame(5, $sessionQuestions->where('type', 'Behavioral')->count());
+        $this->assertSame(5, $bank->where('type', 'Technical')->count());
+        $this->assertSame(5, $bank->where('type', 'Behavioral')->count());
+        $this->assertEqualsCanonicalizing($questions, $sessionQuestions->pluck('question_text')->all());
+        $this->assertEqualsCanonicalizing(
+            $sessionQuestions->mapWithKeys(fn (Question $question): array => [$question->question_text => $question->type])->all(),
+            $bank->mapWithKeys(fn (Question $question): array => [$question->question_text => $question->type])->all()
+        );
+    }
+
+    private function preparedQuestionTexts(): array
+    {
+        return [
+            'How would you diagnose a slow database query in a Developer API?',
+            'How would you test a Developer API change before deploying it to production?',
+            'How would you troubleshoot a deployment failure in a Developer workflow?',
+            'How would you validate sensitive user data handling in a Developer web application?',
+            'How would you diagnose an intermittent API timeout as a Developer?',
+            'How would you design and test a rollback plan for a Developer release?',
+            'How would you verify a database migration before a Developer deployment?',
+            'How would you monitor an API after a Developer feature release?',
+            'How would you diagnose and fix a concurrency bug in a Developer service?',
+            'How would you validate input and error handling in a Developer API?',
+        ];
     }
 
     public function test_incomplete_and_unrelated_provider_questions_leave_no_partial_rows(): void

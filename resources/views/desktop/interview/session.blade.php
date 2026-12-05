@@ -3466,7 +3466,7 @@ $clientQuestionsForUi = $questions->values()->map(fn ($question) => [
  const retryingSavedAnswer = pendingSavedAnswerRetry && String(pendingSavedAnswerRetry.questionId) === String(questions[currentQIdx]?.id);
  const hybridNeedsTranscript = !retryingSavedAnswer && isHybridTranscriptionMode() &&!hybridModeHasTranscriptText() &&!hasSubmittableVoiceRecording;
  const disabled = (!answerInputEnabled && !retryingSavedAnswer) || hybridNeedsTranscript || isSubmittingAnswer || interviewEnding || interviewTerminated || finalAnswerSubmitted;
- const title = retryingSavedAnswer ? 'Retry next AI question using your saved answer' : hybridNeedsTranscript && answerInputEnabled
+ const title = retryingSavedAnswer ? 'Load next question using your saved answer' : hybridNeedsTranscript && answerInputEnabled
  ? 'Add transcript text or record an answer before sending in Hybrid Mode'
  : (answerInputEnabled? 'Send answer': 'Start the interview to answer');
 
@@ -5387,7 +5387,7 @@ return fallbackText;
  if (pendingSavedAnswerRetry && String(pendingSavedAnswerRetry.questionId) === String(q.id)) {
  document.getElementById('aiQuestionText').innerText = q.question_text;
  stopQuestionTimer();
- showSessionNotice('Your answer is saved. Retry the next AI question when you are ready.', 'warning');
+ showSessionNotice('Your answer is saved. Load the next question when you are ready.', 'warning');
  updateSendAnswerButtonState();
  return;
  }
@@ -6285,7 +6285,7 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  if (!questionId || isSubmittingAnswer || interviewEnding || interviewTerminated) return;
  isSubmittingAnswer = true;
  updateSendAnswerButtonState();
- showSessionNotice('Your answer is saved. Preparing the next AI question...', 'warning');
+ showSessionNotice('Your answer is saved. Loading the next question...', 'warning');
 
  const formData = new FormData();
  formData.append('_token', '{{ csrf_token() }}');
@@ -6297,10 +6297,10 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  const data = await postFormJsonWithRetry('{{ route("interview.chatReply") }}', formData, {
  attempts: 1,
  timeoutMs: 75000,
- fallbackMessage: 'The next AI question could not be prepared. Please retry.'
+ fallbackMessage: 'The next question could not load. Please retry.'
  });
  if (!data.success || (!data.interview_completed && (!data.next_question_id || !String(data.next_question_text || '').trim()))) {
- throw new Error(data.error || 'The next AI question could not be prepared. Please retry.');
+ throw new Error(data.error || 'The next question could not load. Please retry.');
  }
  pendingSavedAnswerRetry = null;
  if (data.interview_completed) {
@@ -6324,7 +6324,7 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  updateSendAnswerButtonState();
  console.error('Saved-answer follow-up retry failed:', error);
  if (!interviewTerminated && !interviewEnding) {
- showSessionNotice(error.message || 'The next AI question could not be prepared. Please retry.', 'warning');
+ showSessionNotice(error.message || 'The next question could not load. Please retry.', 'warning');
  }
  }
  }
@@ -6443,7 +6443,7 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  thinkingBubble.style.lineHeight = '1.35';
  thinkingBubble.style.alignSelf = 'flex-start';
  thinkingBubble.style.background = 'rgba(255,255,255,0.05)';
- thinkingBubble.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-muted me-2"></i> <em>Interviewer is preparing the next question...</em>';
+ thinkingBubble.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-muted me-2"></i> <em>Saving your answer and loading the next question...</em>';
  chatContainer.appendChild(thinkingBubble);
  
  const formData = new FormData();
@@ -6501,7 +6501,7 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  return;
  }
  if (!data.next_question_id || !String(data.next_question_text || '').trim()) {
- const error = new Error('Your answer was saved, but the next AI question was incomplete. Please retry.');
+ const error = new Error('Your answer was saved, but the next question could not load. Please retry.');
  error.payload = { answer_saved: true };
  throw error;
  }
@@ -6527,7 +6527,7 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  if (err.payload?.answer_saved === true) {
  pendingSavedAnswerRetry = { questionId: questions[currentQIdx].id };
  setAnswerInputEnabled(false);
- showSessionNotice(err.message || 'Your answer was saved. Retry the next AI question.', 'warning');
+ showSessionNotice(err.message || 'Your answer was saved. Load the next question.', 'warning');
  scheduleStateSave();
  } else if (answerCommitted) {
  setAnswerInputEnabled(false);

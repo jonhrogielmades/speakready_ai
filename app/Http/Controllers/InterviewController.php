@@ -334,6 +334,7 @@ class InterviewController extends Controller
  }
  $openingSession = new InterviewSession($sessionAttributes);
  $openingSession->setRelation('category', $category);
+ $questionPreparationDeadlineAt = microtime(true) + 220;
  $questionDataset = $this->datasetForSession($openingSession);
  try {
   $openingIntro = AIService::generateInterviewOpeningIntro(
@@ -354,7 +355,8 @@ class InterviewController extends Controller
   $openingSession,
   $openingProvider,
   $questionDataset,
-  $openingIntroText
+  $openingIntroText,
+  $questionPreparationDeadlineAt
  );
  if (count($preparedQuestions) !== $requestedQuestionCount) {
   return back()->withErrors([
@@ -4554,7 +4556,7 @@ return response()->json([
   *
   * @return array<int, array{text: string, provider: string, type: ?string}>
   */
- private function prepareInterviewQuestionSet(InterviewSession $session, string $requestedProvider, ?array $dataset, string $openingText): array
+ private function prepareInterviewQuestionSet(InterviewSession $session, string $requestedProvider, ?array $dataset, string $openingText, float $deadlineAt): array
  {
   $count = max(1, min(30, (int) $session->num_questions));
   $position = trim((string) $session->target_position);
@@ -4575,30 +4577,125 @@ return response()->json([
   $seen = [$this->normalizedQuestionText($openingText) => true];
   $excluded = [$openingText];
   $batchSize = 10;
+  $generate = function (int $requestedCount, array $types, ?callable $validator, bool $fullBatch) use ($session, $requestedProvider, $dataset, $languageConfig, &$excluded, $deadlineAt): ?array {
+   $providerLimit = $fullBatch ? 4 : 2;
+   $remainingBudget = (int) floor($deadlineAt - microtime(true) - 5);
+   if ($remainingBudget < $providerLimit * 2) {
+    return null;
+   }
+
+   return AIService::generateQuestionsWithProvider(
+    $requestedCount,
+    trim((string) $session->target_position),
+    (string) $session->difficulty,
+    (string) $session->interview_focus,
+    $requestedProvider,
+    $session->resume_text,
+    $session->job_description,
+    $types,
+    (string) ($session->ai_assistance_level ?: 'standard'),
+    $dataset,
+    $languageConfig,
+    (bool) data_get($session->accommodation_profile, 'simplified_questions', false),
+    [
+     'exclude_question_texts' => $excluded,
+     'question_validator' => $validator,
+     'timeout_seconds' => min($fullBatch ? 20 : 12, intdiv($remainingBudget, $providerLimit)),
+     'attempts' => 1,
+     'generation_attempts' => 1,
+     'max_providers' => $providerLimit,
+     'request_deadline_at' => $deadlineAt,
+    ]
+   );
+  };
+
+  if (count($groups) > 1) {
+   $mixedValidator = $checkEnglishQuestionType
+    ? function (string $question) use ($groups): bool {
+     foreach ($groups as $group) {
+      if ($this->questionMatchesSelectedType($question, $group['type'])) {
+       return true;
+      }
+     }
+
+     return false;
+    }
+    : null;
+   $generation = $generate($count, $selectedTypes, $mixedValidator, true);
+   if ($generation === null) {
+    return [];
+   }
+
+   $candidates = [];
+   foreach ($generation['questions'] as $generatedIndex => $generatedText) {
+    $provider = AIService::normalizeProviderKey($generation['question_providers'][$generatedIndex] ?? $generation['provider'] ?? null);
+    $questionText = trim(preg_replace('/\s+/u', ' ', (string) $generatedText) ?? '');
+    $normalized = $this->normalizedQuestionText($questionText);
+    if ($provider === '' || $normalized === '' || isset($seen[$normalized])) {
+     continue;
+    }
+    $excluded[] = $questionText;
+    if (! $alignment->isRoleRelevant($questionText, $position, (string) $session->job_description)) {
+     continue;
+    }
+
+    $matches = [];
+    foreach ($groups as $key => $group) {
+     if (! $checkEnglishQuestionType || $this->questionMatchesSelectedType($questionText, $group['type'])) {
+      $matches[] = $key;
+     }
+    }
+    if ($matches === []) {
+     continue;
+    }
+
+    $seen[$normalized] = true;
+    $candidates[] = ['text' => $questionText, 'provider' => $provider, 'matches' => $matches];
+   }
+
+   // Assign unambiguous questions first so a question matching two types does
+   // not occupy the only slot available to a question matching one type.
+   foreach ([true, false] as $singleMatchPass) {
+    foreach ($candidates as $candidate) {
+     if ((count($candidate['matches']) === 1) !== $singleMatchPass) {
+      continue;
+     }
+     $eligible = array_values(array_filter(
+      $candidate['matches'],
+      fn (string $key): bool => count($groups[$key]['questions']) < $groups[$key]['needed']
+     ));
+     if ($eligible === []) {
+      continue;
+     }
+     usort($eligible, fn (string $a, string $b): int =>
+      ($groups[$b]['needed'] - count($groups[$b]['questions']))
+      <=> ($groups[$a]['needed'] - count($groups[$a]['questions']))
+     );
+     $key = $eligible[0];
+     $groups[$key]['questions'][] = [
+      'text' => $candidate['text'],
+      'provider' => $candidate['provider'],
+      'type' => $groups[$key]['type'],
+     ];
+    }
+   }
+  }
+
   foreach ($groups as &$group) {
-   $attemptLimit = max(3, (int) ceil($group['needed'] / $batchSize) * 3);
+   $attemptLimit = 2;
    for ($attempt = 0; $attempt < $attemptLimit && count($group['questions']) < $group['needed']; $attempt++) {
     $remaining = $group['needed'] - count($group['questions']);
-    $generation = AIService::generateQuestionsWithProvider(
+    $generation = $generate(
      min($batchSize, $remaining),
-     $position,
-     (string) $session->difficulty,
-     (string) $session->interview_focus,
-     $requestedProvider,
-     $session->resume_text,
-     $session->job_description,
      $group['type'] === null ? [] : [$group['type']],
-     (string) ($session->ai_assistance_level ?: 'standard'),
-     $dataset,
-     $languageConfig,
-     (bool) data_get($session->accommodation_profile, 'simplified_questions', false),
-     [
-      'exclude_question_texts' => $excluded,
-      'question_validator' => $checkEnglishQuestionType && $group['type'] !== null
-       ? fn (string $question): bool => $this->questionMatchesSelectedType($question, $group['type'])
-       : null,
-     ]
+     $checkEnglishQuestionType && $group['type'] !== null
+      ? fn (string $question): bool => $this->questionMatchesSelectedType($question, $group['type'])
+      : null,
+     count($groups) === 1
     );
+    if ($generation === null) {
+     return [];
+    }
     if (empty($generation['questions'])) {
      break;
     }
