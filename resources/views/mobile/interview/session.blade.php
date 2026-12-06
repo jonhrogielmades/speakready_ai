@@ -273,8 +273,6 @@
  </div>
  @endif
 
-  @include('shared.partials.interview-review-video')
-
  <div id="aiCoachPanel" class="ai-coach-answer-panel coaching-only" hidden data-state="idle">
  <div class="ai-coach-answer-header">
  <div class="ai-coach-answer-title">
@@ -5030,7 +5028,6 @@ return fallbackText;
  if (interviewEnding) return;
 
  await finalizeCurrentTranscriptionForSubmit();
-  await window.reviewVideoCapture?.waitForRecovery();
  interviewEnding = true;
  setAnswerInputEnabled(false);
  await playClosingConversationAndSubmit();
@@ -5222,7 +5219,6 @@ return fallbackText;
  const questionText = introduceFirstScoredQuestion && !/^here(?:['’]s| is) your first question\b/i.test(q.question_text)
  ? `Here’s your first question. ${q.question_text}`
  : q.question_text;
-  window.reviewVideoCapture?.refreshForQuestion(q.id);
  resetAiCoachPanel();
  setAnswerInputEnabled(false);
  
@@ -6236,8 +6232,6 @@ return fallbackText;
  setCurrentAnswerTextareaText(answerText);
  }
 
-  await window.reviewVideoCapture?.stopForSubmit(questions[currentQIdx].id, wasSkipped);
-
  setAnswerInputEnabled(false);
 
  answersData[currentQIdx].text = answerText;
@@ -6256,8 +6250,6 @@ return fallbackText;
  finalAnswerSubmitted = true;
  try {
  await saveCurrentAnswer(wasSkipped, timedOut, answerText);
-  const reviewVideoSaved = await window.reviewVideoCapture?.uploadForQuestion(questions[currentQIdx].id);
-  if (reviewVideoSaved === false) showSessionNotice('Your answer was saved, but its optional review video did not upload. You can upload it from Peer and instructor review.', 'warning');
  } catch(error) {
  console.error(error);
  finalAnswerSubmitted = false;
@@ -6345,8 +6337,6 @@ return fallbackText;
  answerCommitted = true;
   await forgetVoiceSessionRecording(voiceSessionKeyFor(currentQIdx));
  pendingTimedOutSubmission = false;
-  const reviewVideoSaved = await window.reviewVideoCapture?.uploadForQuestion(questions[currentQIdx].id);
-
  if (data.interview_completed) {
  finalAnswerSubmitted = true;
  isSubmittingAnswer = false;
@@ -6370,7 +6360,6 @@ return fallbackText;
  isSubmittingAnswer = false;
  updateSendAnswerButtonState();
  await loadQuestion(currentQIdx, { introduceFirstScoredQuestion: answeredOpeningQuestion });
-  if (reviewVideoSaved === false) showSessionNotice('Your answer was saved, but its optional review video did not upload. You can upload it from Peer and instructor review.', 'warning');
  } catch(err) {
  const tb = document.getElementById('thinkingBubble');
  if(tb) tb.remove();
@@ -6944,7 +6933,6 @@ window.location.replace(finishReviewRedirectUrl);
 
  async function finishInterview() {
  if (feedbackSubmissionInFlight || interviewTerminated) return false;
-  await window.reviewVideoCapture?.waitForRecovery();
  feedbackSubmissionInFlight = true;
  cleanupInterviewProcesses();
  stopQuestionTimer();

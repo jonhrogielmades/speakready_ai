@@ -51,7 +51,6 @@ function submissionHarness(source, mode, { final = false, failures = 1, abort = 
             getElementById(id) { return id === 'chatTranscriptContainer' ? chatContainer : id === 'thinkingBubble' ? thinkingBubble : null; },
             createElement() { return { style: {}, innerHTML: '' }; },
         },
-        window: { reviewVideoCapture: { async stopForSubmit() {}, async uploadForQuestion() { return true; } } },
         stopQuestionTimer() {},
         startQuestionTimer() { calls.timerStarts++; },
         updateSendAnswerButtonState() {},

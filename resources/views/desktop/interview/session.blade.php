@@ -272,8 +272,6 @@
  </div>
  @endif
 
-  @include('shared.partials.interview-review-video')
-
  <!-- Bottom mobile buttons moved to unified control panel above -->
  </form>
  <div id="aiCoachPanel" class="ai-coach-answer-panel coaching-only" hidden data-state="idle">
@@ -317,7 +315,7 @@
  <div class="stat-row"><span>Sideways head turn estimate</span><span id="stPosture" class="text-secondary">Not scored</span></div>
  <div class="stat-row"><span>Torso / shoulder estimates</span><span id="stPose" class="text-secondary">Waiting</span></div>
  <div class="stat-row mb-0"><span>Observed movement</span><span id="stMovement" class="text-secondary">Waiting</span></div>
-  <div class="small mt-2" style="color:var(--tx3)">Camera estimates require repeated, fresh observations with sufficient landmark confidence. Partial, ambiguous, or outdated observations are withheld. Camera-estimate video stays in your browser; the separate optional review-video control saves a recording only if you choose to use it. These estimates do not measure eye contact, confidence, honesty, personality, or employability, and are excluded from readiness.</div>
+  <div class="small mt-2" style="color:var(--tx3)">Camera estimates require repeated, fresh observations with sufficient landmark confidence. Partial, ambiguous, or outdated observations are withheld. Video is analyzed in your browser; no images, video, or raw landmarks are stored. These estimates do not measure eye contact, confidence, honesty, personality, or employability, and are excluded from readiness.</div>
  </div>
 
  </div>
@@ -4994,7 +4992,6 @@ return fallbackText;
  if (interviewEnding) return;
 
  await finalizeCurrentTranscriptionForSubmit();
-  await window.reviewVideoCapture?.waitForRecovery();
  interviewEnding = true;
  setAnswerInputEnabled(false);
  await playClosingConversationAndSubmit();
@@ -5368,7 +5365,6 @@ return fallbackText;
  const questionText = introduceFirstScoredQuestion && !/^here(?:['’]s| is) your first question\b/i.test(q.question_text)
  ? `Here’s your first question. ${q.question_text}`
  : q.question_text;
-  window.reviewVideoCapture?.refreshForQuestion(q.id);
  resetAiCoachPanel();
  setAnswerInputEnabled(false);
  
@@ -6405,8 +6401,6 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  setCurrentAnswerTextareaText(answerText);
  }
 
-  await window.reviewVideoCapture?.stopForSubmit(questions[currentQIdx].id, wasSkipped);
-
  setAnswerInputEnabled(false);
 
  answersData[currentQIdx].text = answerText;
@@ -6425,8 +6419,6 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  finalAnswerSubmitted = true;
  try {
  await saveCurrentAnswer(wasSkipped, timedOut, answerText);
-  const reviewVideoSaved = await window.reviewVideoCapture?.uploadForQuestion(questions[currentQIdx].id);
-  if (reviewVideoSaved === false) showSessionNotice('Your answer was saved, but its optional review video did not upload. You can upload it from Peer and instructor review.', 'warning');
  } catch(error) {
  console.error(error);
  finalAnswerSubmitted = false;
@@ -6514,7 +6506,6 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  answerCommitted = true;
   await forgetVoiceSessionRecording(voiceSessionKeyFor(currentQIdx));
  pendingTimedOutSubmission = false;
-  const reviewVideoSaved = await window.reviewVideoCapture?.uploadForQuestion(questions[currentQIdx].id);
 
  if (data.interview_completed) {
  finalAnswerSubmitted = true;
@@ -6539,7 +6530,6 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  isSubmittingAnswer = false;
  updateSendAnswerButtonState();
  await loadQuestion(currentQIdx, { introduceFirstScoredQuestion: answeredOpeningQuestion });
-  if (reviewVideoSaved === false) showSessionNotice('Your answer was saved, but its optional review video did not upload. You can upload it from Peer and instructor review.', 'warning');
  } catch(err) {
  const tb = document.getElementById('thinkingBubble');
  if(tb) tb.remove();
@@ -7109,7 +7099,6 @@ window.location.replace(finishReviewRedirectUrl);
 
  async function finishInterview() {
  if (feedbackSubmissionInFlight || interviewTerminated) return false;
-  await window.reviewVideoCapture?.waitForRecovery();
  feedbackSubmissionInFlight = true;
  cleanupInterviewProcesses();
  stopQuestionTimer();
