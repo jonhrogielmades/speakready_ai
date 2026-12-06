@@ -45,7 +45,7 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
             $this->assertStringContainsString(self::FEEDBACK, $cards[0]);
             $this->assertStringContainsString(self::POSSIBLE, $cards[0]);
             $this->assertStringContainsString(self::ANSWER, $cards[1]);
-            $this->assertStringContainsString('Local feedback preview', $cards[1]);
+            $this->assertStringContainsString('AI provider feedback is not ready for this question yet.', $cards[1]);
             $this->assertStringContainsString('Possible Answer', $cards[1]);
             $this->assertStringNotContainsString('locally generated review', $cards[1]);
             $this->assertStringNotContainsString('local possible answer', $cards[1]);
@@ -100,7 +100,7 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
             $card = $this->reviewCards($user, $session, $layout)[0];
             $this->assertStringNotContainsString(self::FEEDBACK, $card);
             $this->assertStringNotContainsString(self::POSSIBLE, $card);
-            $this->assertStringContainsString('Local feedback preview', $card);
+            $this->assertStringContainsString('AI provider feedback is not ready for this question yet.', $card);
         }
     }
 
@@ -120,7 +120,7 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
         $row->update(['payload' => $changedPayload]);
         $card = $this->reviewCards($user, $session, 'desktop')[0];
         $this->assertStringNotContainsString('50% gain', $card);
-        $this->assertStringContainsString('Local feedback preview', $card);
+        $this->assertStringContainsString('AI provider feedback is not ready for this question yet.', $card);
         $row->update(['payload' => $originalPayload]);
 
         $answer->update(['answer_text' => 'I only observed the handoff and did not perform the checklist update.']);
@@ -128,7 +128,7 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
             $card = $this->reviewCards($user, $session, $layout)[0];
             $this->assertStringContainsString('I only observed the handoff', $card);
             $this->assertStringNotContainsString(self::POSSIBLE, $card);
-            $this->assertStringContainsString('Local feedback preview', $card);
+            $this->assertStringContainsString('AI provider feedback is not ready for this question yet.', $card);
         }
     }
 

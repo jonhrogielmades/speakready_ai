@@ -10,8 +10,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 function finishHarness(source, replies, { requiresProvider = true, waitMilliseconds = 2000 } = {}) {
     const start = source.indexOf('async function finishInterview()');
     const end = source.indexOf('function finishResponseErrorMessage(', start);
-    assert.ok(start >= 0 && end > start, 'finishInterview handler must exist');
-    const calls = { requests: [], waits: [], completed: [], redirected: [], draftsCleared: 0, audioCacheCleared: 0, notices: [], readiness: [] };
+    const statusStart = source.indexOf('async function waitForProviderReviewToFinish()');
+    const statusEnd = source.indexOf('async function completeFinishReviewLoading(', statusStart);
+    assert.ok(start >= 0 && end > start && statusStart >= 0 && statusEnd > statusStart,
+        'finish and provider status handlers must exist');
+    const calls = { requests: [], waits: [], completed: [], redirected: [], draftsCleared: 0, audioCacheCleared: 0, notices: [], readiness: [], progress: [] };
     const nodes = new Map();
     let now = 1000;
     const node = (id) => {
@@ -31,6 +34,8 @@ function finishHarness(source, replies, { requiresProvider = true, waitMilliseco
         finishRequiresProviderReview: requiresProvider,
         finishReviewRequestTimeoutMs: 195000,
         finishReviewProcessingRetryWindowMs: 180000,
+        finishReviewStatusUrl: '/session/7/review/status',
+        finishReviewRecoveryUrl: '',
         document: { getElementById: node },
         window: {
             SpeakReadyInterviewSetupDraft: { clear() { calls.draftsCleared++; } },
@@ -42,6 +47,7 @@ function finishHarness(source, replies, { requiresProvider = true, waitMilliseco
         async exitAutoInterviewFullscreen() {}, async exitMobileFullscreen() {},
         startFinishReviewChecklist() {}, setFinishTransitionVisible() {}, resetFinishReviewChecklist() {},
         clearFinishReviewProgressTimer() {},
+        setFinishReviewProgress(value) { calls.progress.push(value); },
         setFinishViewReviewReady(ready) { calls.readiness.push(ready); },
         async managedFetch(url, options) {
             calls.requests.push({ url, options });
@@ -60,12 +66,57 @@ function finishHarness(source, replies, { requiresProvider = true, waitMilliseco
         showSessionNotice(message) { calls.notices.push(message); },
     };
     vm.createContext(context);
-    vm.runInContext(source.slice(start, end), context);
+    vm.runInContext(source.slice(statusStart, statusEnd) + '\n' + source.slice(start, end), context);
     return { context, calls, nodes };
 }
 
 for (const layout of ['desktop', 'mobile']) {
     const source = readFileSync(join(root, `resources/views/${layout}/interview/session.blade.php`), 'utf8');
+
+    test(`${layout} keeps View Feedback disabled until progress reaches 100%`, () => {
+        const start = source.indexOf('function setFinishReviewProgress(');
+        const end = source.indexOf('function resetFinishReviewLoading()', start);
+        assert.ok(start >= 0 && end > start);
+        const label = { textContent: '' };
+        const button = {
+            hidden: true, disabled: true, attributes: new Map(),
+            setAttribute(name, value) { this.attributes.set(name, value); },
+            classList: { toggle() {}, remove() {} },
+            querySelector() { return label; },
+        };
+        const track = { attributes: new Map(), classList: { toggle() {} },
+            setAttribute(name, value) { this.attributes.set(name, value); } };
+        const bar = { style: { width: '' } };
+        const percent = { textContent: '' };
+        const context = {
+            finishReviewProgressValue: 0, finishReviewRedirectUrl: '',
+            document: {
+                getElementById(id) {
+                    return { finishReviewProgressBar: bar, finishReviewProgressPercent: percent,
+                        finishViewReviewButton: button }[id] || null;
+                },
+                querySelector() { return track; },
+            },
+        };
+        vm.createContext(context);
+        vm.runInContext(source.slice(start, end), context);
+
+        context.setFinishReviewProgress(99);
+        context.setFinishViewReviewReady(true, '/session/7/review');
+        assert.equal(percent.textContent, '99%');
+        assert.equal(button.hidden, true);
+        assert.equal(button.disabled, true);
+        assert.equal(button.attributes.get('aria-disabled'), 'true');
+        assert.equal(context.finishReviewRedirectUrl, '');
+
+        context.setFinishReviewProgress(100);
+        context.setFinishViewReviewReady(true, '/session/7/review');
+        assert.equal(percent.textContent, '100%');
+        assert.equal(button.hidden, false);
+        assert.equal(button.disabled, false);
+        assert.equal(button.attributes.get('aria-disabled'), 'false');
+        assert.equal(context.finishReviewRedirectUrl, '/session/7/review');
+    });
 
     test(`${layout} requires server-confirmed question reviews before completing analysis`, async () => {
         assert.match(source, /const finishRequiresProviderReview = @json\(! \$sessionRecord->game_level_id\);/);
@@ -96,17 +147,38 @@ for (const layout of ['desktop', 'mobile']) {
         });
     }
 
-    test(`${layout} hands off an accepted pending review to the saved report page`, async () => {
+    test(`${layout} waits for verified provider status before completing a pending review`, async () => {
         const { context, calls } = finishHarness(source, [
             { status: 202, data: { redirect_url: '/session/7/review', review_ready: false, retry_after_ms: 1500 } },
+            { status: 200, data: { status: 'processing', review_ready: false, progress_percent: 45 } },
+            { status: 200, data: { status: 'verified', review_ready: true, progress_percent: 100 } },
         ]);
         assert.equal(await context.finishInterview(), true);
-        assert.equal(calls.requests.length, 1);
-        assert.equal(calls.waits.length, 0);
-        assert.deepEqual(calls.completed, []);
-        assert.deepEqual(calls.redirected, ['/session/7/review']);
+        assert.equal(calls.requests.length, 3);
+        assert.equal(calls.requests[1].url, '/session/7/review/status');
+        assert.equal(calls.requests[1].options.method, 'GET');
+        assert.equal(calls.waits.length, 1);
+        assert.equal(calls.waits[0].completed, 0);
+        assert.deepEqual(calls.progress, [45, 99]);
+        assert.deepEqual(calls.completed, ['/session/7/review']);
+        assert.deepEqual(calls.redirected, []);
         assert.equal(calls.draftsCleared, 1);
         assert.equal(calls.audioCacheCleared, 1);
+    });
+
+    test(`${layout} keeps View Feedback unavailable when the provider status fails`, async () => {
+        const { context, calls, nodes } = finishHarness(source, [
+            { status: 202, data: { redirect_url: '/session/7/review', review_ready: false } },
+            { status: 200, data: { status: 'failed', review_ready: false, progress_percent: 70,
+                message: 'AI providers could not complete the review.' } },
+        ]);
+        assert.equal(await context.finishInterview(), false);
+        assert.deepEqual(calls.completed, []);
+        assert.deepEqual(calls.redirected, []);
+        assert.deepEqual(calls.readiness, [false]);
+        assert.deepEqual(calls.progress, [70]);
+        assert.equal(nodes.get('finishRetryButton').textContent, 'Open AI review status');
+        assert.equal(nodes.get('finishBackButton').style.display, 'none');
     });
 
     test(`${layout} bounds pending retries when no report destination is supplied`, async () => {

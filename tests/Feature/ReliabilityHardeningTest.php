@@ -30,6 +30,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -1089,7 +1090,7 @@ class ReliabilityHardeningTest extends TestCase
 
  public function test_interview_finish_is_fast_idempotent_and_creates_complete_ai_feedback(): void
  {
- $this->fakeOpenAiFeedback();
+  $this->fakeOpenAiFeedback();
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category();
  $session = $this->sessionFor($user, $category);
@@ -1874,6 +1875,22 @@ class ReliabilityHardeningTest extends TestCase
   $this->assertEmpty($savedAnswer->ai_feedback);
   $this->assertFalse((bool) data_get($savedAnswer->coaching_feedback, 'local_fallback'));
  $this->assertSame($job->runToken, $session->fresh()->feedback_processing_token);
+
+  Queue::fake();
+  $this->actingAs($user)
+  ->withSession(['active_interview_id' => $session->id])
+  ->postJson(route('interview.finish'), ['session_id' => $session->id])
+  ->assertStatus(202)
+  ->assertJsonPath('review_ready', false)
+  ->assertJsonPath('feedback_status', 'pending');
+  Queue::assertPushed(GenerateInterviewFeedback::class, 1);
+
+  $this->actingAs($user)
+  ->withSession(['active_interview_id' => $session->id])
+  ->postJson(route('interview.finish'), ['session_id' => $session->id])
+  ->assertStatus(202)
+  ->assertJsonPath('feedback_status', 'pending');
+  Queue::assertPushed(GenerateInterviewFeedback::class, 1);
  }
 
  public function test_user_review_refreshes_local_detailed_review_with_api_provider_feedback(): void
@@ -2471,7 +2488,6 @@ class ReliabilityHardeningTest extends TestCase
  ->get(route('user.review', $session));
  $pendingResponse
  ->assertOk()
- ->assertSee('Your feedback is available below.')
  ->assertDontSee('The answer included relevant ownership and handoff evidence.');
  $this->assertMatchesRegularExpression('/<form\b[^>]*data-review-retry\b[^>]*\bhidden\b[^>]*>/', $pendingResponse->getContent());
 
@@ -2522,7 +2538,6 @@ class ReliabilityHardeningTest extends TestCase
  ->get(route('user.review', $session))
  ->assertOk()
  ->assertSee('AI Feedback Review')
- ->assertSee('Your feedback is available below.')
  ->assertDontSee('Saved feedback remains visible.')
  ->assertDontSee('Score Breakdown')
  ->assertDontSee('>Clarity</strong>', false)
@@ -2581,13 +2596,29 @@ class ReliabilityHardeningTest extends TestCase
  $this->assertNotEmpty(data_get($feedback->coaching_summary, 'question_improvements'));
  }
 
- public function test_retry_answer_returns_server_rendered_evidence_based_coaching(): void
+ public function test_retry_answer_returns_only_provider_authored_coaching(): void
  {
- $this->fakeOpenAiFeedback();
+  $this->fakeOpenAiFeedback([], static function (array $item): array {
+  $item['coaching'] = [
+  'keep' => 'Keep the detail "I listened to an upset customer, apologized for the delivery delay, checked the order status" in the customer example.',
+  'improve' => 'Add what the order-status check showed if you know it.',
+  'impact' => 'The answer does not say what the order-status check showed, so the interviewer cannot see how that check informed the next step.',
+  'next_try' => 'Retell the same customer example and add the true order-status detail if you know it.',
+  'next_attempt_steps' => [
+  'State that you listened to an upset customer and apologized for the delivery delay.',
+  'Explain what the order-status check showed if you know it.',
+  ],
+  'success_check' => 'A stronger retry keeps the saved actions and adds only a true detail about the order-status check.',
+  ];
+  return $item;
+  });
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category();
  $session = $this->sessionFor($user, $category, ['status' => 'completed']);
- $question = $this->question($category, ['interview_session_id' => $session->id]);
+  $question = $this->question($category, [
+  'interview_session_id' => $session->id,
+  'question_text' => 'Tell me about a time you handled a difficult customer.',
+  ]);
  $answer = InterviewAnswer::create([
  'interview_session_id' => $session->id,
  'question_id' => $question->id,
@@ -2598,31 +2629,32 @@ class ReliabilityHardeningTest extends TestCase
  $response = $this->actingAs($user)
  ->withSession(['active_interview_provider' => 'openai'])
  ->postJson(route('interview.answer.retry', $answer), [
- 'answer_text' => 'During a difficult project, I diagnosed the release issue, coordinated the rollback, and completed the recovery within ten minutes.',
+  'answer_text' => 'I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team. The customer received the item the next day and thanked us for the update.',
  'response_mode' => 'text',
  ]);
 
  $response->assertOk()
  ->assertJsonStructure([
- 'coaching_feedback' => ['content_alignment'],
+  'coaching_feedback',
  'display_ai_feedback',
  'coaching_html',
- ]);
+  ])
+  ->assertJsonPath('feedback_status', 'verified');
  $retry = InterviewAnswer::where('retry_of_answer_id', $answer->id)->firstOrFail();
  $this->assertGreaterThanOrEqual(80, (int) $retry->scoring_confidence);
  $this->assertSame('candidate_facts', $retry->improved_answer_source);
- $this->assertSame($retry->id, data_get($retry->coaching_feedback, 'content_alignment.answer_id'));
- $this->assertSame($question->id, data_get($retry->coaching_feedback, 'content_alignment.question_id'));
- $this->assertNotEmpty(data_get($retry->coaching_feedback, 'content_alignment.evidence_quotes'));
- $this->assertStringContainsString('Answer Coaching', (string) $response->json('coaching_html'));
- $this->assertStringContainsString('Answer Match', (string) $response->json('coaching_html'));
+  $this->assertSame('openai', $retry->ai_provider);
+  $this->assertSame($retry->coaching_feedback, $response->json('coaching_feedback'));
+  $this->assertSame('Keep the detail "I listened to an upset customer, apologized for the delivery delay, checked the order status" in the customer example.', $retry->coaching_feedback['keep'] ?? null);
+  $this->assertArrayNotHasKey('content_alignment', $retry->coaching_feedback);
+  $this->assertStringContainsString('AI Answer Coaching', (string) $response->json('coaching_html'));
+  $this->assertStringContainsString(e(review_feedback_without_question_text($retry->ai_feedback, $question)), (string) $response->json('coaching_html'));
  $this->assertStringNotContainsString($question->question_text, (string) $response->json('coaching_html'));
  $this->assertStringNotContainsString($question->question_text, (string) $response->json('display_ai_feedback'));
 
  $this->actingAs($user)
  ->get(route('user.review', $session))
  ->assertOk()
- ->assertSee('Your feedback is available below.')
  ->assertDontSee('retryRenderedCoachingHtml', false)
  ->assertDontSee('appendRetryAttempt', false);
 
@@ -2631,9 +2663,45 @@ class ReliabilityHardeningTest extends TestCase
  ->get(route('user.review', $session))
  ->assertOk()
  ->assertSee('serverDetectedMobile: true', false)
- ->assertSee('Your feedback is available below.')
  ->assertDontSee('appendRetryAttempt', false);
  }
+
+    public function test_retry_answer_keeps_provider_feedback_unavailable_when_provider_fails(): void
+    {
+        $this->setEnvValue('OPENAI_API_KEY', 'openai_test_token');
+        $this->setEnvValue('AI_DETAILED_REVIEW_PROVIDER_PRIORITY', 'openai');
+        $this->setEnvValue('AI_DETAILED_REVIEW_MAX_PROVIDERS', '1');
+        Http::fake(['api.openai.com/*' => Http::response(['error' => ['message' => 'provider unavailable']], 503)]);
+
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $category = $this->category();
+        $session = $this->sessionFor($user, $category, ['status' => 'completed']);
+        $question = $this->question($category, ['interview_session_id' => $session->id]);
+        $answer = InterviewAnswer::create([
+            'interview_session_id' => $session->id,
+            'question_id' => $question->id,
+            'answer_text' => 'My first answer did not include enough specific evidence.',
+            'response_mode' => 'text',
+        ]);
+
+        $response = $this->actingAs($user)
+            ->withSession(['active_interview_provider' => 'openai'])
+            ->postJson(route('interview.answer.retry', $answer), [
+                'answer_text' => 'I diagnosed the release issue, coordinated the rollback, and verified the recovery within ten minutes.',
+                'response_mode' => 'text',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('feedback_status', 'failed')
+            ->assertJsonPath('ai_feedback', '')
+            ->assertJsonPath('display_ai_feedback', '')
+            ->assertJsonPath('coaching_feedback', [])
+            ->assertJsonPath('coaching_html', '');
+        $retry = InterviewAnswer::where('retry_of_answer_id', $answer->id)->firstOrFail();
+        $this->assertSame('', trim((string) $retry->ai_feedback));
+        $this->assertNull($retry->ai_provider);
+        $this->assertSame([], $retry->coaching_feedback);
+    }
 
  public function test_typed_retry_ignores_forged_voice_mode_and_voice_evidence(): void
  {
@@ -3003,7 +3071,6 @@ class ReliabilityHardeningTest extends TestCase
  $this->actingAs($user)
  ->get(route('user.review', $session))
  ->assertOk()
- ->assertSee('Your feedback is available below.')
  ->assertDontSee('The response was too short for a dependable evaluation.')
  ->assertDontSee('Not enough detail')
  ->assertDontSee('Score: Not scored')
@@ -3082,18 +3149,21 @@ class ReliabilityHardeningTest extends TestCase
  ], $overrides));
  }
 
- private function fakeOpenAiFeedback(array $answers = []): void
+ private function fakeOpenAiFeedback(array $answers = [], ?callable $itemMutator = null): void
  {
  $this->setEnvValue('OPENAI_API_KEY', 'openai_test_token');
  $this->setEnvValue('AI_DETAILED_REVIEW_PROVIDER_PRIORITY', 'openai');
  $this->setEnvValue('AI_DETAILED_REVIEW_MAX_PROVIDERS', '1');
  Http::fake([
- 'api.openai.com/*' => function ($request) use ($answers) {
+ 'api.openai.com/*' => function ($request) use ($answers, $itemMutator) {
  $transcript = $answers!== []? $this->feedbackTranscriptFromAnswers($answers): $this->feedbackTranscriptFromPrompt((string) collect(data_get($request->data(), 'messages', []))
  ->pluck('content')
  ->filter()
  ->implode("\n"));
- $items = array_map(fn (array $answer): array => $this->fakeFeedbackItem($answer), $transcript);
+ $items = array_map(function (array $answer) use ($itemMutator): array {
+ $item = $this->fakeFeedbackItem($answer);
+ return $itemMutator? $itemMutator($item, $answer): $item;
+ }, $transcript);
  $firstQuote = collect($items)
  ->flatMap(fn (array $item): array => $item['evidence_quotes']?? [])
  ->filter()

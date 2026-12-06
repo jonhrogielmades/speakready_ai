@@ -12,6 +12,15 @@ class FeedbackReportPresenter
 {
  public static function forSession(InterviewSession $session): array
  {
+ $isProviderInterview = $session->status === 'completed'
+ && ! $session->game_level_id
+ && ! (bool) data_get($session->action_plan ?? [], 'ended_early', false);
+ // A completed interview can publish a report only after the current
+ // provider review passes the same gate used by the review controller.
+ if ($isProviderInterview && app(DetailedFeedbackReviewService::class)->shouldRefreshWithProvider($session)) {
+ return self::unavailableProviderReport();
+ }
+
  $hasSavedFingerprint = trim((string) data_get($session->feedback?->coaching_summary?? [], 'review_context.detailed_review_validation.input_fingerprint', '')) !== '';
  $isStale = $hasSavedFingerprint && ! app(DetailedFeedbackReviewService::class)->reviewInputsMatchSavedValidation($session);
  if ($isStale) {
@@ -23,29 +32,36 @@ class FeedbackReportPresenter
  $suggestions = self::reviewText($feedback->improvement_suggestions?? '');
  $score = $session->score;
  $overall = is_numeric($score?->overall_readiness_score?? null)? self::score($score->overall_readiness_score): null;
- $focus = self::primaryFocus($session);
+ $focus = $isProviderInterview
+ ? ['label' => '', 'score' => null, 'advice' => '']
+ : self::primaryFocus($session);
  $categoryBreakdown = self::categoryBreakdown($session);
  $answers = self::answers($session);
  $providerSessionFeedbackTrusted = self::hasTrustedProviderSessionFeedback($feedback)
  && ! $isStale
  && self::providerSessionFeedbackIsUsable($feedback, $answers);
+ if ($isProviderInterview && ! $providerSessionFeedbackTrusted) {
+ return self::unavailableProviderReport();
+ }
  $providerStrengthItems = self::nonEmptyItems(self::bulletItems($strengths, '', 4, null));
- $answerStrengthItems = self::generalizedAnswerReviewItems(self::answerReviewStrengthItems($answers), $answers->count());
+ $answerStrengthItems = $isProviderInterview ? []
+ : self::generalizedAnswerReviewItems(self::answerReviewStrengthItems($answers), $answers->count());
  $strengthItems = $providerSessionFeedbackTrusted && $providerStrengthItems!== []
  ? $providerStrengthItems
  : $answerStrengthItems;
- if ($strengthItems === []) {
+ if ($strengthItems === [] && ! $isProviderInterview) {
  $strengthItems = self::fallbackStrengthItems($answers);
  }
  $providerWeaknessItems = self::nonEmptyItems(self::mergedItems(
  self::bulletItems($weaknesses, '', 4, null),
  self::bulletItems($suggestions, '', 2, null)
  ));
- $answerWeaknessItems = self::generalizedAnswerReviewItems(self::answerReviewWeaknessItems($answers), $answers->count());
+ $answerWeaknessItems = $isProviderInterview ? []
+ : self::generalizedAnswerReviewItems(self::answerReviewWeaknessItems($answers), $answers->count());
  $weaknessItems = $providerSessionFeedbackTrusted && $providerWeaknessItems!== []
  ? $providerWeaknessItems
  : $answerWeaknessItems;
- if ($weaknessItems === []) {
+ if ($weaknessItems === [] && ! $isProviderInterview) {
  $weaknessItems = self::fallbackNextStepItems($answers);
  }
  $safeSuggestions = $providerSessionFeedbackTrusted? $suggestions: implode(' ', array_map(self::sentence(...), $weaknessItems));
@@ -67,6 +83,22 @@ class FeedbackReportPresenter
  'focus_advice' => $focus['advice'],
  ],
  'conciseness' => self::concisenessStats(self::answerTexts($session)),
+ ];
+ }
+
+ private static function unavailableProviderReport(): array
+ {
+ return [
+ 'is_stale' => true,
+ 'strengths' => '',
+ 'weaknesses' => '',
+ 'suggestions' => '',
+ 'category_breakdown' => [],
+ 'strength_items' => [],
+ 'weakness_items' => [],
+ 'suggestion_items' => [],
+ 'overview' => ['summary' => '', 'focus_label' => '', 'focus_score' => null, 'focus_advice' => ''],
+ 'conciseness' => [],
  ];
  }
 

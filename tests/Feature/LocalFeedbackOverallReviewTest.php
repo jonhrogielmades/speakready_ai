@@ -6,7 +6,6 @@ use App\Models\Category;
 use App\Models\Feedback;
 use App\Models\InterviewAnswer;
 use App\Models\InterviewSession;
-use App\Models\InterviewSessionLocalFeedbackPreview;
 use App\Models\InterviewSessionProviderPreview;
 use App\Models\Question;
 use App\Models\Score;
@@ -14,7 +13,6 @@ use App\Models\User;
 use App\Services\ProviderSessionPreviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class LocalFeedbackOverallReviewTest extends TestCase
@@ -27,7 +25,7 @@ class LocalFeedbackOverallReviewTest extends TestCase
         Http::preventStrayRequests();
     }
 
-    public function test_pending_and_failed_reviews_show_all_local_summary_sections_without_stale_provider_prose(): void
+    public function test_pending_and_failed_reviews_show_saved_answers_without_local_or_stale_provider_prose(): void
     {
         [$user, $session] = $this->fixture();
         Feedback::create([
@@ -48,13 +46,10 @@ class LocalFeedbackOverallReviewTest extends TestCase
                     ->get(route('user.review', $session));
 
                 $response->assertOk()
-                    ->assertSee('Overall Feedback Preview')
-                    ->assertSee('Overall Answer Summary')
-                    ->assertSee('Strengths')
-                    ->assertSee('Weaknesses')
-                    ->assertSee('What to Practice Next')
-                    ->assertSee('Total Score')
-                    ->assertSee('Local estimate')
+                    ->assertDontSee('Overall Feedback Preview')
+                    ->assertDontSee('Overall Answer Summary')
+                    ->assertDontSee('Local estimate')
+                    ->assertDontSee('Local feedback preview')
                     ->assertSee('query plan')
                     ->assertDontSee('Stale provider summary must stay hidden.')
                     ->assertDontSee('Stale provider strength must stay hidden.')
@@ -65,7 +60,7 @@ class LocalFeedbackOverallReviewTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_local_summary_uses_current_saved_answer_after_an_edit(): void
+    public function test_pending_review_shows_current_saved_answer_after_an_edit_without_local_summary(): void
     {
         [$user, $session, $answer] = $this->fixture();
         $this->actingAs($user)->get(route('user.review', $session))
@@ -78,55 +73,32 @@ class LocalFeedbackOverallReviewTest extends TestCase
 
         $this->actingAs($user)->get(route('user.review', $session))
             ->assertOk()
-            ->assertSee('Overall Feedback Preview')
+            ->assertDontSee('Overall Feedback Preview')
             ->assertSee('index statistics')
             ->assertDontSee('inspected the query plan');
 
         Http::assertNothingSent();
     }
 
-    public function test_local_overall_and_answer_feedback_are_reused_from_database_and_invalidated_by_saved_input_changes(): void
+    public function test_viewing_pending_review_does_not_generate_local_feedback_preview(): void
     {
         [$user, $session, $answer] = $this->fixture();
         $this->actingAs($user)->get(route('user.review', $session))
-            ->assertOk()->assertSee('Overall Feedback Preview');
-
-        $stored = InterviewSessionLocalFeedbackPreview::where('interview_session_id', $session->id)->firstOrFail();
-        $this->assertNotEmpty(data_get($stored->payload, 'session_feedback.overall_summary'));
-        $this->assertNotEmpty(data_get($stored->payload, "answer_feedback.{$answer->id}.ai_feedback"));
-        $this->assertIsInt(data_get($stored->payload, 'overall_score'));
-
-        $saved = $stored->payload;
-        $saved['overall_score'] = 99;
-        $saved['session_feedback']['overall_summary'] = 'Saved local summary for the query plan and index usage answer.';
-        $saved['answer_feedback'][(string) $answer->id]['ai_feedback'] = 'Saved local feedback for the query plan and index usage answer.';
-        $stored->update(['payload' => $saved]);
-        Cache::flush();
-
-        $this->actingAs($user)->get(route('user.review', $session))
             ->assertOk()
-            ->assertSee('99%')
-            ->assertSee('Saved local summary for the query plan and index usage answer.')
-            ->assertSee('Saved local feedback for the query plan and index usage answer.');
+            ->assertDontSee('Overall Feedback Preview')
+            ->assertDontSee('Local feedback preview');
+        $this->assertDatabaseMissing('interview_session_local_feedback_previews', ['interview_session_id' => $session->id]);
 
         $answer->update(['answer_text' => 'I compared index statistics and row estimates before changing the query.']);
         $this->actingAs($user)->get(route('user.review', $session))
             ->assertOk()
-            ->assertDontSee('99%')
-            ->assertDontSee('Saved local summary for the query plan and index usage answer.')
-            ->assertDontSee('Saved local feedback for the query plan and index usage answer.')
+            ->assertDontSee('Overall Feedback Preview')
             ->assertSee('index statistics');
-
-        $this->assertNotSame($stored->input_fingerprint, $stored->fresh()->input_fingerprint);
-        $afterAnswerEditFingerprint = $stored->fresh()->input_fingerprint;
-        $answer->question->update(['question_text' => 'Explain how you checked index statistics for a slow query.']);
-        $this->actingAs($user)->get(route('user.review', $session))
-            ->assertOk()->assertSee('Explain how you checked index statistics');
-        $this->assertNotSame($afterAnswerEditFingerprint, $stored->fresh()->input_fingerprint);
+        $this->assertDatabaseMissing('interview_session_local_feedback_previews', ['interview_session_id' => $session->id]);
         Http::assertNothingSent();
     }
 
-    public function test_current_provider_summary_replaces_local_preview_and_stale_provider_summary_is_hidden(): void
+    public function test_current_provider_summary_is_visible_while_stale_provider_summary_is_hidden(): void
     {
         [$user, $session, $answer] = $this->fixture();
         InterviewSessionProviderPreview::create([
@@ -147,8 +119,7 @@ class LocalFeedbackOverallReviewTest extends TestCase
                 ->assertOk()
                 ->assertSee('AI provider session review')
                 ->assertSee('AI Feedback Review')
-                ->assertSee('Total Score')
-                ->assertSee('Local estimate')
+                ->assertDontSee('Local estimate')
                 ->assertSee('Across the database query answer, the response used specific database query details.')
                 ->assertDontSee('Overall Feedback Preview');
         }
@@ -159,14 +130,14 @@ class LocalFeedbackOverallReviewTest extends TestCase
 
         $this->actingAs($user)->get(route('user.review', $session))
             ->assertOk()
-            ->assertSee('Overall Feedback Preview')
+            ->assertDontSee('Overall Feedback Preview')
             ->assertSee('index statistics')
             ->assertDontSee('Across the database query answer, the response used specific database query details.');
 
         Http::assertNothingSent();
     }
 
-    public function test_feedback_center_uses_current_local_total_instead_of_a_stale_provider_score(): void
+    public function test_feedback_center_hides_stale_provider_score_without_creating_a_local_estimate(): void
     {
         [$user, $session] = $this->fixture();
         Score::create([
@@ -183,17 +154,32 @@ class LocalFeedbackOverallReviewTest extends TestCase
                     : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36')
                 ->get(route('user.feedback'));
 
-            $localScore = data_get(
-                InterviewSessionLocalFeedbackPreview::where('interview_session_id', $session->id)->firstOrFail()->payload,
-                'overall_score'
-            );
-            $this->assertIsInt($localScore);
             $response->assertOk()
-                ->assertSee('Local estimate')
+                ->assertDontSee('Local estimate')
+                ->assertSee('Retry AI review')
                 ->assertViewHas('feedbackSummary', fn ($summary): bool => $summary
-                    && $summary->overall === $localScore
-                    && $summary->score_source === 'local');
+                    && $summary->overall === null
+                    && $summary->score_source === 'pending');
+            $this->assertDatabaseMissing('interview_session_local_feedback_previews', ['interview_session_id' => $session->id]);
         }
+
+        Http::assertNothingSent();
+    }
+
+    public function test_progress_history_hides_stale_score_and_uses_status_action_until_provider_review_is_ready(): void
+    {
+        [$user, $session] = $this->fixture();
+        Score::create([
+            'interview_session_id' => $session->id,
+            'overall_readiness_score' => 99,
+            'readiness_band' => 'Excellent',
+        ]);
+        $session->update(['feedback_status' => 'pending']);
+
+        $this->actingAs($user)->get(route('user.progress'))
+            ->assertOk()
+            ->assertSee('Check AI progress')
+            ->assertDontSee('<span class="history-score-value">99%</span>', false);
 
         Http::assertNothingSent();
     }

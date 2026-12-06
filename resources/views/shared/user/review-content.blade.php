@@ -7,8 +7,6 @@
  $comparisonRows = $comparisonRows?? [];
  $preparedAnswerReviews = is_array($preparedAnswerReviews ?? null) ? $preparedAnswerReviews : [];
  $preparedAnswerCount = count($preparedAnswerReviews);
- $localFeedbackReport = ($providerReviewPending ?? false)
- ? \App\Support\LocalFeedbackReportPresenter::forReport($sessionRecord) : null;
  $isProviderInterview = ! $sessionEndedEarly && $sessionRecord->status === 'completed' && ! $sessionRecord->game_level_id;
  $pageHeading = $sessionEndedEarly ? 'Session Review' : ($isProviderInterview ? 'AI Feedback Review' : 'Practice Feedback Review');
  $reviewState = $sessionEndedEarly ? 'ended' : ($isProviderInterview
@@ -23,7 +21,7 @@
  };
  $reviewDescription = match ($reviewState) {
  'ended' => 'Review the responses saved before this interview ended.',
- 'failed' => 'Your saved-answer feedback is available while the provider review is unavailable.',
+ 'failed' => 'The AI provider review is unavailable right now. Your saved answers remain available, and you can retry the review.',
  'pending' => 'Your saved answers are ready. AI feedback appears here as the provider finishes its review.',
  'ready' => 'Review your interview results, answer feedback, and next steps.',
  default => 'Review your practice results and answer feedback.',
@@ -78,6 +76,7 @@
  $initialAnswerTotal = max(0, (int) ($initialAnswerProgress['total'] ?? $sessionRecord->answers->count()));
  $initialAnswersReady = min($initialAnswerTotal, max(0, (int) ($initialAnswerProgress['verified'] ?? $preparedAnswerCount)));
  $initialAnswerPercent = $initialAnswerTotal > 0 ? (int) round($initialAnswersReady * 100 / $initialAnswerTotal) : 0;
+ $initialReviewPercent = max(0, min(99, (int) ($providerReviewProgressPercent ?? 0)));
  @endphp
  <section class="ai-feedback-progress-card" data-detailed-review-status data-review-status-url="{{ route('user.review.status', $sessionRecord) }}" data-review-status="{{ $initialProviderReviewStatus }}" data-summary-preview-ready="{{ ($providerSummaryPreviewReady ?? false) ? 'true' : 'false' }}" aria-label="AI review status">
  <div role="status" aria-live="polite" aria-atomic="true">
@@ -90,13 +89,17 @@
  ? 'The overall summary has passed provider validation. Remaining answer details are still being prepared.'
  : ($initialProviderReviewStatus !== 'failed'
  ? ($preparedAnswerCount > 0 ? "Provider AI feedback is available below for {$preparedAnswerCount} of {$sessionRecord->answers->count()} answers. The final summary is still being prepared." : 'A provider AI review is being prepared in the background. This page updates when it passes validation.')
- : ($providerReviewFailureMessage ?? 'A provider AI review could not be completed right now. The local feedback below remains available.')) }}</p>
- <p class="mb-2">Your feedback is available below.</p>
- @if($preparedAnswerCount === 0)
- <p class="mb-2">{{ ($providerSummaryPreviewReady ?? false)
- ? 'The provider-written overall summary and local answer guidance below use your saved responses.'
- : 'The preliminary local summary and answer guidance below use your saved responses.' }}</p>
- @endif
+ : ($providerReviewFailureMessage ?? 'A provider AI review could not be completed right now. Retry to request fresh provider feedback.')) }}</p>
+ <p class="mb-2">{{ $preparedAnswerCount > 0 || ($providerSummaryPreviewReady ?? false)
+ ? 'Available AI provider feedback is shown below alongside your saved answers.'
+ : 'Your saved answers are shown below. AI feedback will appear after a provider review passes validation.' }}</p>
+ <div class="d-flex justify-content-between align-items-center gap-2 mb-1" style="font-size:.85rem;">
+ <span>Overall AI review progress</span>
+ <strong data-review-progress-percent>{{ $initialReviewPercent }}%</strong>
+ </div>
+ <div class="progress" data-review-overall-track role="progressbar" aria-label="Overall AI review progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $initialReviewPercent }}" style="height:8px;">
+ <div class="progress-bar" data-review-overall-bar style="width:{{ $initialReviewPercent }}%;background:#10b981;"></div>
+ </div>
  <div data-review-progress role="group" aria-label="AI provider review progress" style="margin-top:.75rem;">
  <div class="d-flex justify-content-between align-items-center gap-2 mb-1" style="font-size:.85rem;">
  <span>AI provider answer reviews</span>
@@ -111,7 +114,7 @@
  <form method="POST" action="{{ route('user.review.refresh', $sessionRecord) }}" class="ai-feedback-retry-form" data-review-retry @if($initialProviderReviewStatus !== 'failed') hidden @endif>
  @csrf
  <button type="submit" class="ai-feedback-retry-button"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i>Retry AI review</button>
- <span>Your saved answers and preview will remain available.</span>
+ <span>Your saved answers will remain available.</span>
  </form>
  <button type="button" class="btn btn-primary" data-review-reload hidden>Show completed review</button>
  <noscript>
@@ -120,7 +123,7 @@
  </section>
  @once
  @push('scripts')
- <script src="{{ asset('js/detailed-review-status.js?v=10') }}" defer></script>
+ <script src="{{ asset('js/detailed-review-status.js?v=11') }}" defer></script>
  @endpush
  @endonce
  @endif
@@ -151,7 +154,7 @@
  <div class="ai-feedback-section-heading" id="answer-feedback">
  <span>Question by question</span>
  <h2 class="answer-review-heading">Answer Review</h2>
- <p>Open a question to see your saved answer and its feedback.</p>
+ <p>Open a question to see your saved answer and any available AI provider feedback.</p>
  </div>
  <div class="accordion" id="answersAccordion">
  @foreach($sessionRecord->answers as $index => $answer)

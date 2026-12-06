@@ -33,12 +33,14 @@ for (const relativePath of sessionViews) {
         assert.match(source, /function completeFinishReviewChecklist\(\)[\s\S]*?updateFinishReviewChecklistDetails\(true\)[\s\S]*?classList\.add\('is-complete'\)/);
     });
 
-    test(`${relativePath} makes long processing visibly indeterminate instead of freezing at 88%`, () => {
-        assert.match(source, /Math\.min\(90, finishReviewProgressValue \+ step\)/);
-        assert.match(source, /finishReviewProgressValue >= 90 && finishReviewProgressValue < 100/);
-        assert.match(source, /percent\.textContent = waiting \? 'Finalizing…'/);
+    test(`${relativePath} shows provider progress and gates View Feedback at 100%`, () => {
+        assert.match(source, /function startFinishReviewProgress\(\)\s*\{[\s\S]*?setFinishReviewProgress\(0\)/);
+        assert.doesNotMatch(source, /Math\.min\(90, finishReviewProgressValue \+ step\)/);
+        assert.match(source, /if \(percent\) percent\.textContent = `\$\{finishReviewProgressValue\}%`/);
+        assert.match(source, /Math\.min\(99, reportedPercent\)/);
+        assert.match(source, /status\.status === 'verified' && status\.review_ready === true/);
+        assert.match(source, /finishReviewProgressValue !== 100/);
         assert.match(source, /classList\.toggle\('is-waiting', waiting\)/);
-        assert.match(source, /Finalizing your report securely\. This can take a moment\./);
     });
 
     test(`${relativePath} focuses retry after a report failure`, () => {

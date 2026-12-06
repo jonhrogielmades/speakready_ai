@@ -61,10 +61,12 @@
             <tbody>
                 @forelse($recentSessionsItems as $session)
                     @php
-                        $sessionScore = $session->score ? (int) $session->score->overall_readiness_score : null;
+                        $sessionReviewReady = $session->status !== 'completed' || (bool) $session->game_level_id || (bool) ($session->provider_review_ready ?? false);
+                        $sessionScore = $sessionReviewReady && $session->score ? (int) $session->score->overall_readiness_score : null;
                         $sessionScoreLabel = $sessionScore === null ? 'No score' : $sessionScore.'%';
                         $sessionColor = $sessionScore === null ? '#64748b' : ($sessionScore >= 80 ? '#22c55e' : ($sessionScore >= 60 ? '#f59e0b' : '#ef4444'));
                         $sessionCategoryLabel = $session->category ? $session->category->title : ($session->practice_scenario ?? 'Interview');
+                        $sessionReviewAction = $sessionReviewReady ? $recentSessionsActionLabel : ($session->feedback_status === 'failed' ? 'Retry AI review' : 'Check AI progress');
                     @endphp
                     <tr class="sr-session-table-row" data-recent-session-entry="desktop" @if($recentSessionsClientPager && $loop->index >= $recentSessionsInitialPageSize) hidden @endif style="--session-score-color: {{ $sessionColor }};">
                         <td>{{ $session->created_at ? $session->created_at->format('M d, Y') : '' }}</td>
@@ -72,7 +74,7 @@
                         <td><span class="report-session-score-value">{{ $sessionScoreLabel }}</span></td>
                         <td class="text-end sr-session-action-cell">
                             <div class="sr-session-row-actions">
-                                <a href="{{ route('user.review', $session->id) }}" class="sr-btn sr-btn-primary sr-session-review-table">{{ $recentSessionsActionLabel }}</a>
+                                <a href="{{ route('user.review', $session->id) }}" class="sr-btn sr-btn-primary sr-session-review-table">{{ $sessionReviewAction }}</a>
                                 <form action="{{ route('user.sessions.destroy', $session->id) }}" method="POST" data-sr-confirm-form data-sr-confirm-title="Delete this session?" data-sr-confirm-message="This interview session and its saved feedback will be permanently deleted." data-sr-confirm-action="Delete Session" data-sr-confirm-variant="danger">
                                     @csrf
                                     @method('DELETE')
@@ -95,11 +97,13 @@
     <div class="sr-sessions-mobile sr-session-list">
         @forelse($recentSessionsItems as $session)
             @php
-                $sessionScore = $session->score ? (int) $session->score->overall_readiness_score : null;
+                $sessionReviewReady = $session->status !== 'completed' || (bool) $session->game_level_id || (bool) ($session->provider_review_ready ?? false);
+                $sessionScore = $sessionReviewReady && $session->score ? (int) $session->score->overall_readiness_score : null;
                 $sessionScoreBarValue = $sessionScore === null ? '0' : $sessionScore.'%';
                 $sessionScoreLabel = $sessionScore === null ? 'No score' : $sessionScore.'%';
                 $sessionColor = $sessionScore === null ? '#64748b' : ($sessionScore >= 80 ? '#22c55e' : ($sessionScore >= 60 ? '#f59e0b' : '#ef4444'));
                 $sessionCategoryLabel = $session->category ? $session->category->title : ($session->practice_scenario ?? 'Interview');
+                $sessionReviewAction = $sessionReviewReady ? $recentSessionsActionLabel : ($session->feedback_status === 'failed' ? 'Retry AI review' : 'Check AI progress');
             @endphp
             <div class="sr-session-card-polished" data-recent-session-entry="mobile" @if($recentSessionsClientPager && $loop->index >= $recentSessionsInitialPageSize) hidden @endif>
                 <div class="sr-session-icon"><i class="fa-solid fa-briefcase"></i></div>
@@ -111,7 +115,7 @@
                     <span class="sr-session-score-pill">{{ $sessionScoreLabel }}</span>
                     <div class="sr-session-score-bar"><span style="--score-value: {{ $sessionScoreBarValue }}"></span></div>
                 </div>
-                <a href="{{ route('user.review', $session->id) }}" class="sr-btn sr-btn-primary sr-session-review-btn">{{ $recentSessionsActionLabel }}</a>
+                <a href="{{ route('user.review', $session->id) }}" class="sr-btn sr-btn-primary sr-session-review-btn">{{ $sessionReviewAction }}</a>
                 <form action="{{ route('user.sessions.destroy', $session->id) }}" method="POST" data-sr-confirm-form data-sr-confirm-title="Delete this session?" data-sr-confirm-message="This interview session and its saved feedback will be permanently deleted." data-sr-confirm-action="Delete Session" data-sr-confirm-variant="danger">
                     @csrf
                     @method('DELETE')

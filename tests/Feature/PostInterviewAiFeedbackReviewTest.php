@@ -92,10 +92,9 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
             $this->assertReviewPageShell($response->assertOk());
             $this->assertRetryFormState($response, false);
             $response
-                ->assertSee('Your feedback is available below.')
-                ->assertSee('Overall Feedback Preview')
-                ->assertSee('Overall Answer Summary')
-                ->assertSee('Local feedback preview')
+                ->assertSee('Your saved answers are shown below. AI feedback will appear after a provider review passes validation.')
+                ->assertDontSee('Overall Feedback Preview')
+                ->assertDontSee('Local feedback preview')
                 ->assertSee('query plan')
                 ->assertDontSee('Stale provider summary must stay hidden.');
         }
@@ -103,7 +102,7 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_failed_provider_review_keeps_local_feedback_visible_and_offers_retry(): void
+    public function test_failed_provider_review_keeps_saved_answers_visible_and_offers_retry(): void
     {
         [$user, $session] = $this->fixture();
 
@@ -122,9 +121,10 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
             $this->assertReviewPageShell($response->assertOk());
             $this->assertRetryFormState($response, true);
             $response
-                ->assertSee('Overall Feedback Preview')
-                ->assertSee('Overall Answer Summary')
-                ->assertSee('Local feedback preview')
+                ->assertSee('AI provider review is unavailable right now.')
+                ->assertSee('Retry AI review')
+                ->assertDontSee('Overall Feedback Preview')
+                ->assertDontSee('Local feedback preview')
                 ->assertSee('query plan');
         }
 
@@ -195,8 +195,9 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
             $this->assertReviewPageShell($response->assertOk());
             $this->assertRetryFormState($response, false);
             $response
-                ->assertSee('Overall Feedback Preview')
-                ->assertSee('Local feedback preview')
+                ->assertSee('AI provider feedback is not ready for this question yet.')
+                ->assertDontSee('Overall Feedback Preview')
+                ->assertDontSee('Local feedback preview')
                 ->assertDontSee('Across the database query answer, the response used specific database query details.')
                 ->assertDontSee('Tampered local narrative must never appear as provider feedback.');
         }

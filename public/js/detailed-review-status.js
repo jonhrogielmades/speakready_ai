@@ -1,4 +1,4 @@
-// AI Feedback Review provider progress and saved local total score.
+// AI Feedback Review provider progress.
 (function () {
     'use strict';
 
@@ -14,6 +14,9 @@
         var answerTrack = panel.querySelector('[data-review-answer-track]');
         var answerBar = panel.querySelector('[data-review-answer-bar]');
         var summaryStage = panel.querySelector('[data-review-summary-stage]');
+        var overallPercent = panel.querySelector('[data-review-progress-percent]');
+        var overallTrack = panel.querySelector('[data-review-overall-track]');
+        var overallBar = panel.querySelector('[data-review-overall-bar]');
         var retry = panel.querySelector('[data-review-retry]');
         var hero = document.querySelector('[data-review-hero-state]');
         var heroLabel = hero && hero.querySelector('[data-review-hero-label]');
@@ -48,6 +51,14 @@
         }
 
         function updateProgress(result) {
+            var reportedPercent = Number(result.progress_percent);
+            if (Number.isFinite(reportedPercent)) {
+                var ready = result.status === 'verified' && result.review_ready === true;
+                var percent = ready ? 100 : Math.max(0, Math.min(99, Math.round(reportedPercent)));
+                if (overallPercent) overallPercent.textContent = percent + '%';
+                if (overallTrack) overallTrack.setAttribute('aria-valuenow', String(percent));
+                if (overallBar) overallBar.style.width = percent + '%';
+            }
             var progress = result.provider_progress;
             if (progress && typeof progress === 'object') {
                 var total = Number(progress.total);
@@ -102,7 +113,7 @@
                 panel.dataset.summaryPreviewReady === 'true'
                     ? 'Provider AI session summary is available below.'
                     : 'AI provider review is unavailable right now.',
-                detail || 'The AI provider review could not be completed right now. Local feedback remains available below.'
+                detail || 'The AI provider review could not be completed right now. Your saved answers remain available below.'
             );
             if (reload) reload.hidden = true;
             nextDelay = 15000;
@@ -227,10 +238,10 @@
             failures = 0;
             panel.dataset.reviewStatus = result.status;
             setRetryVisible(result.status === 'failed');
-            setHeroState(result.status);
+            setHeroState(result.status === 'verified' && result.review_ready !== true ? 'processing' : result.status);
             updateProgress(result);
             var detail = typeof result.message === 'string' ? result.message.trim().slice(0, 500) : '';
-            if (result.status === 'verified') {
+            if (result.status === 'verified' && result.review_ready === true) {
                 reloadReadyReview();
             } else if (result.summary_preview_ready === true) {
                 if (reloadNewSessionSummary()) return;

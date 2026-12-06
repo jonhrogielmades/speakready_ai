@@ -265,7 +265,8 @@
  <div class="history-list" id="historyList" data-history-page-size-desktop="{{ $historyDesktopPageSize }}" data-history-page-size-mobile="{{ $historyMobilePageSize }}">
  @foreach($historySessions as $session)
  @php
- $sc = $session->score? $session->score->overall_readiness_score: null;
+ $historyFeedbackReady = $session->status !== 'completed' || (bool) $session->game_level_id || (bool) ($session->provider_review_ready ?? false);
+ $sc = $historyFeedbackReady && $session->score ? $session->score->overall_readiness_score : null;
  $historyRecordHidden = $loop->index >= $historyInitialPageSize;
  @endphp
  <article class="history-card{{ $historyRecordHidden? ' is-history-page-hidden': '' }}" data-history-record @if($historyRecordHidden) hidden aria-hidden="true" @else aria-hidden="false" @endif>
@@ -273,14 +274,14 @@
  <h6 class="history-scenario">{{ $session->practice_scenario?? 'General Job Interview' }}</h6>
  <div class="history-meta">
  <div>Score:
- @if($session->score)
+ @if($sc !== null)
  <span class="history-score-value">{{ $session->score->overall_readiness_score }}%</span>
  @else
  <span class="history-rating-badge" style="background: rgba(100, 116, 139, 0.15); color: var(--tx3);">Score pending</span>
  @endif
  </div>
  <div>Rating:
- @if($sc === null) <span class="history-rating-badge" style="background: rgba(100, 116, 139, 0.15); color: var(--tx3);">Not scored</span>
+ @if($sc === null) <span class="history-rating-badge" style="background: rgba(100, 116, 139, 0.15); color: var(--tx3);">{{ $historyFeedbackReady ? 'Not scored' : 'AI review pending' }}</span>
  @elseif($sc >= 90) <span class="history-rating-badge" style="background: rgba(16, 185, 129, 0.16); color: #059669;">Excellent</span>
  @elseif($sc >= 70) <span class="history-rating-badge" style="background: rgba(59, 130, 246, 0.16); color: #2563eb;">Good</span>
  @elseif($sc >= 50) <span class="history-rating-badge" style="background: rgba(245, 158, 11, 0.18); color: #d97706;">Average</span>
@@ -289,7 +290,7 @@
  </div>
  </div>
  <div class="history-card-actions">
- <a href="{{ route('user.review', $session->id) }}" class="btn btn-outline-primary history-feedback-btn"><i class="fa-regular fa-message"></i> View Feedback</a>
+ <a href="{{ route('user.review', $session->id) }}" class="btn btn-outline-primary history-feedback-btn"><i class="fa-regular fa-message"></i> {{ $historyFeedbackReady ? 'View Feedback' : ($session->feedback_status === 'failed' ? 'Retry AI review' : 'Check AI progress') }}</a>
  </div>
  </article>
  @endforeach

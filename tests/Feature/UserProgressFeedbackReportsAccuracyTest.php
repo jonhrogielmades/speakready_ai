@@ -598,7 +598,7 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('Complete a practice interview to generate feedback.');
  }
 
- public function test_feedback_center_shows_summary_answer_review_and_priority_recommendations(): void
+ public function test_feedback_center_hides_unverified_summary_answer_review_and_score(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category('BPO / Customer Support');
@@ -644,8 +644,8 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
 
  $response->assertOk()
  ->assertSee('Feedback Summary')
- ->assertSee('Proof & Reliability', false)
- ->assertSee('Category Breakdown')
+ ->assertSee('The AI provider review is still being prepared.')
+ ->assertDontSee('Proof & Reliability', false)
  ->assertSee('Practice again')
  ->assertDontSee('feedback-clear-form', false)
  ->assertSee('data-sr-confirm-title="Delete this session?"', false)
@@ -659,17 +659,12 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('I listened to the customer and helped solve the issue.')
  ->assertDontSee('Good empathy, but the answer needs a clearer action and result.')
  ->assertViewHas('feedbackSummary', fn ($summary) => $summary
- && $summary->overall === 74
- && $summary->focus_metric?->label === 'Fluency & Clarity')
- ->assertViewHas('feedbackEvidence', fn ($evidence) => $evidence
- && $evidence->answers->count() === 1
- && $evidence->answers->first()->score === 68
- && $evidence->answers->first()->label === 'Answer 1'
- && $evidence->answers->first()->evidence_quotes === []
- && $evidence->answers->first()->evidence_quote === '');
+ && $summary->overall === null
+ && $summary->needs_current_provider_review === true)
+ ->assertViewHas('feedbackEvidence', null);
  }
 
- public function test_feedback_center_answer_review_hides_prompt_text_inside_answer_feedback(): void
+ public function test_feedback_center_hides_unverified_answer_feedback_and_prompt_text(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category('Personal');
@@ -713,20 +708,11 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('Each answer shows score confidence, source evidence, missing points, and a retry target.')
  ->assertDontSee('Evidence-Based Answer Review')
  ->assertDontSee($leakedPrompt)
- ->assertViewHas('feedbackEvidence', fn ($evidence) => $evidence
- && $evidence->answers->count() === 1
- && str_contains($evidence->answers->first()->feedback, 'The answer was too short')
- && str_contains($evidence->answers->first()->feedback, 'The answer did not give enough clear detail')
- && $evidence->answers->first()->evidence_quotes === []
- && $evidence->answers->first()->confidence === null
- && ! str_contains($evidence->answers->first()->feedback, $leakedPrompt)
- && ! str_contains($evidence->answers->first()->feedback, 'For the answer')
- && ! str_contains($evidence->answers->first()->feedback, 'The answer text was')
- && ! str_contains($evidence->answers->first()->impact, $leakedPrompt)
- && ! str_contains($evidence->answers->first()->better_answer, $leakedPrompt));
+ ->assertDontSee('The answer was too short to check your speaking and writing')
+ ->assertViewHas('feedbackEvidence', null);
  }
 
- public function test_feedback_center_recommendations_remain_useful_when_score_is_pending(): void
+ public function test_feedback_center_waits_for_provider_review_when_score_is_pending(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category('Behavioral');
@@ -743,16 +729,15 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
 
  $response->assertOk()
  ->assertSee('Pending')
- ->assertSee('Proof & Reliability', false)
+ ->assertDontSee('Proof & Reliability', false)
  ->assertDontSee('Start with one complete answer')
  ->assertDontSee('Complete a scored practice interview')
- ->assertViewHas('feedbackSummary', fn ($summary) => $summary && $summary->overall === null)
- ->assertViewHas('feedbackEvidence', fn ($evidence) => $evidence
- && $evidence->next_action->area === 'Start with one complete answer'
- && $evidence->proof_stats->answers === 0);
+ ->assertViewHas('feedbackSummary', fn ($summary) => $summary && $summary->overall === null
+ && $summary->needs_current_provider_review === true)
+ ->assertViewHas('feedbackEvidence', null);
  }
 
- public function test_feedback_center_recommendations_respect_disabled_practice_features(): void
+ public function test_feedback_center_does_not_show_local_recommendations_when_practice_features_are_disabled(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category('Behavioral');
@@ -775,8 +760,7 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('Strengthen role proof')
  ->assertDontSee('Start with one complete answer')
  ->assertDontSee('Complete a scored practice interview')
- ->assertViewHas('feedbackEvidence', fn ($evidence) => $evidence
- && $evidence->next_action->area === 'Start with one complete answer');
+ ->assertViewHas('feedbackEvidence', null);
  }
 
  public function test_game_detailed_feedback_report_uses_concise_non_repeated_sections(): void
@@ -975,8 +959,8 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('<strong>STAR Method:</strong>', false)
  ->assertDontSee('Practice a past-example answer and include Situation, Task, Action, and Result.')
  ->assertDontSee('The answer gives an action but needs a result.')
- ->assertSee('Feedback is not ready for this question yet.')
- ->assertSee('A possible answer is not available for this question yet.')
+ ->assertSee('AI provider feedback is not ready for this question yet.')
+ ->assertSee('An AI provider possible answer is not ready for this question yet.')
  ->assertDontSee('Category Breakdown')
  ->assertDontSee('Conciseness Check')
  ->assertDontSee('Repeated Words')
@@ -994,8 +978,8 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('Evidence safeguard score')
  ->assertDontSee('Your Practice Plan')
  ->assertDontSee('id="review-action-plan-title"', false)
- ->assertSee('Feedback is not ready for this question yet.')
- ->assertSee('A possible answer is not available for this question yet.')
+ ->assertSee('AI provider feedback is not ready for this question yet.')
+ ->assertSee('An AI provider possible answer is not ready for this question yet.')
  ->assertDontSee('Evidence-based answer check')
  ->assertDontSee('Source limitation:');
  }
@@ -1049,8 +1033,8 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('weak link in this answer')
  ->assertDontSee('The answer was too short')
  ->assertDontSee('This report uses only what you wrote in the answer.')
- ->assertSee('Feedback is not ready for this question yet.')
- ->assertSee('A possible answer is not available for this question yet.')
+ ->assertSee('AI provider feedback is not ready for this question yet.')
+ ->assertSee('An AI provider possible answer is not ready for this question yet.')
  ->assertSee("I'm Jonh Rogiel Tumanda from Pinut-an San Ricardo Southern Leyte.")
  ->assertDontSee('For the answer')
  ->assertDontSee('The answer text was')
@@ -1121,8 +1105,8 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertSee('report-session-category-chip', false)
  ->assertSee('report-session-score-value', false)
  ->assertSee('No score')
- ->assertSee('95%')
- ->assertSee('34%');
+ ->assertDontSee('>95%</span>', false)
+ ->assertDontSee('>34%</span>', false);
 
  $this->actingAs($user)
  ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')
@@ -1133,8 +1117,8 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertSee('sr-session-score-pill', false)
  ->assertSee('sr-session-score-bar', false)
  ->assertSee('No score')
- ->assertSee('95%')
- ->assertSee('34%');
+ ->assertDontSee('>95%</span>', false)
+ ->assertDontSee('>34%</span>', false);
  }
 
  public function test_feedback_practice_history_uses_in_place_desktop_and_mobile_pagination(): void

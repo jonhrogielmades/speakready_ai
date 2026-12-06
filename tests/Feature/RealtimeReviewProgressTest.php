@@ -122,6 +122,8 @@ class RealtimeReviewProgressTest extends TestCase
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
             ->assertOk()
             ->assertJsonPath('status', 'pending')
+            ->assertJsonPath('review_ready', false)
+            ->assertJsonPath('progress_percent', 49)
             ->assertJsonPath('retry_after_ms', 2000)
             ->assertJsonPath('message', 'AI feedback prepared for 2 of 3 answers. Reviewing the rest now.');
 
@@ -129,6 +131,8 @@ class RealtimeReviewProgressTest extends TestCase
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
             ->assertOk()
             ->assertJsonPath('status', 'failed')
+            ->assertJsonPath('review_ready', false)
+            ->assertJsonPath('progress_percent', 49)
             ->assertJsonPath('message', 'Provider AI feedback for 2 of 3 answers is available below. The final AI summary remains unavailable.');
 
         Queue::assertNothingPushed();
@@ -142,7 +146,7 @@ class RealtimeReviewProgressTest extends TestCase
         });
         $this->mock(PreparedAnswerReviewService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('progressForSession')->once()->andReturn([
-                'total' => 0, 'verified' => 0, 'pending' => 0, 'processing' => 0, 'failed' => 0,
+                'total' => 1, 'verified' => 1, 'pending' => 0, 'processing' => 0, 'failed' => 0,
             ]);
         });
         $this->mock(ProviderSessionPreviewService::class, function (MockInterface $mock): void {
@@ -160,7 +164,9 @@ class RealtimeReviewProgressTest extends TestCase
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
             ->assertOk()
             ->assertJsonPath('status', 'pending')
-            ->assertJsonPath('summary_preview_ready', true);
+            ->assertJsonPath('summary_preview_ready', true)
+            ->assertJsonPath('review_ready', false)
+            ->assertJsonPath('progress_percent', 99);
 
         Queue::assertNothingPushed();
     }

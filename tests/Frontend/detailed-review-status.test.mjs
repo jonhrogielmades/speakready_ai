@@ -33,6 +33,9 @@ function harness(options = {}) {
     const answerTrack = { attributes: new Map(), setAttribute(name, value) { this.attributes.set(name, value); } };
     const answerBar = { style: { width: '' } };
     const summaryStage = { textContent: '' };
+    const overallPercent = { textContent: '' };
+    const overallTrack = { attributes: new Map(), setAttribute(name, value) { this.attributes.set(name, value); } };
+    const overallBar = { style: { width: '' } };
     const reload = eventTarget({ hidden: true });
     const retry = eventTarget({ hidden: true });
     const heroLabel = { textContent: '' };
@@ -52,6 +55,9 @@ function harness(options = {}) {
         '[data-review-answer-track]': answerTrack,
         '[data-review-answer-bar]': answerBar,
         '[data-review-summary-stage]': summaryStage,
+        '[data-review-progress-percent]': overallPercent,
+        '[data-review-overall-track]': overallTrack,
+        '[data-review-overall-bar]': overallBar,
     };
     const panel = {
         hidden: false,
@@ -131,7 +137,7 @@ function harness(options = {}) {
         now = target;
         await settle();
     }
-    return { window, document, panel, hero, heroLabel, heroIcon, heading, detail, answerCount, answerTrack, answerBar, summaryStage, reload, retry, requests, storage, advance, settle, timers, get reloads() { return reloads; } };
+    return { window, document, panel, hero, heroLabel, heroIcon, heading, detail, answerCount, answerTrack, answerBar, summaryStage, overallPercent, overallTrack, overallBar, reload, retry, requests, storage, advance, settle, timers, get reloads() { return reloads; } };
 }
 
 test('desktop and mobile show review progress and a CSRF protected retry form for failures', () => {
@@ -142,13 +148,15 @@ test('desktop and mobile show review progress and a CSRF protected retry form fo
     assert.match(view, /data-summary-preview-ready=/);
     assert.match(view, /data-review-progress role="group"/);
     assert.match(view, /data-review-answer-track role="progressbar"/);
+    assert.match(view, /data-review-overall-track role="progressbar"/);
+    assert.match(view, /data-review-progress-percent/);
     assert.match(view, /data-review-summary-stage/);
     assert.match(view, /data-review-hero-state/);
     assert.match(view, /data-review-hero-label/);
     assert.match(view, /route\('user\.review\.refresh', \$sessionRecord\)/);
     assert.match(view, /<form\b[^>]*data-review-retry[^>]*>[\s\S]*?@csrf[\s\S]*?Retry AI review[\s\S]*?<\/form>/);
     assert.match(view, /role="status" aria-live="polite" aria-atomic="true"/);
-    assert.match(view, /detailed-review-status\.js\?v=10/);
+    assert.match(view, /detailed-review-status\.js\?v=11/);
     for (const layout of ['desktop', 'mobile']) {
         const wrapper = readFileSync(join(root, `resources/views/${layout}/user/review.blade.php`), 'utf8');
         assert.match(wrapper, /@include\('shared\.user\.review-content'/);
@@ -181,7 +189,7 @@ test('failed review offers retry while polling and hides it after automatic reco
 });
 
 test('reads status without mutations and refreshes automatically after processing and pending', async () => {
-    const ui = harness({ responses: [{ status: 'processing' }, { status: 'pending', retry_after_ms: 7000 }, { status: 'verified' }] });
+    const ui = harness({ responses: [{ status: 'processing' }, { status: 'pending', retry_after_ms: 7000 }, { status: 'verified', review_ready: true, progress_percent: 100 }] });
     await ui.advance(0);
     assert.equal(ui.requests.length, 1);
     assert.equal(ui.requests[0].init.method, 'GET');
@@ -216,12 +224,35 @@ test('updates real provider answer counts and the separate overall summary stage
     assert.equal(ui.summaryStage.textContent, 'Overall AI summary: ready');
 });
 
+test('overall progress stays below 100 until the current provider review is verified and ready', async () => {
+    const ui = harness({ responses: [
+        { status: 'processing', review_ready: false, progress_percent: 66 },
+        { status: 'verified', review_ready: false, progress_percent: 100 },
+        { status: 'verified', review_ready: true, progress_percent: 100 },
+    ] });
+    await ui.advance(0);
+    assert.equal(ui.overallPercent.textContent, '66%');
+    assert.equal(ui.overallTrack.attributes.get('aria-valuenow'), '66');
+    assert.equal(ui.overallBar.style.width, '66%');
+    assert.equal(ui.reloads, 0);
+
+    await ui.advance(2000);
+    assert.equal(ui.overallPercent.textContent, '99%');
+    assert.equal(ui.heroLabel.textContent, 'AI analysis in progress');
+    assert.equal(ui.reloads, 0);
+
+    await ui.advance(2000);
+    assert.equal(ui.overallPercent.textContent, '100%');
+    assert.equal(ui.overallTrack.attributes.get('aria-valuenow'), '100');
+    assert.equal(ui.reloads, 1);
+});
+
 test('a stale page cannot enter an automatic reload loop', async () => {
     const storage = new Map();
-    const first = harness({ storage, responses: [{ status: 'verified' }] });
+    const first = harness({ storage, responses: [{ status: 'verified', review_ready: true, progress_percent: 100 }] });
     await first.advance(0);
     assert.equal(first.reloads, 1);
-    const second = harness({ storage, responses: [{ status: 'verified' }] });
+    const second = harness({ storage, responses: [{ status: 'verified', review_ready: true, progress_percent: 100 }] });
     await second.advance(0);
     assert.equal(second.reloads, 0);
     assert.equal(second.panel.hidden, false);
@@ -256,9 +287,9 @@ test('a stale page offers one manual reload instead of looping on summary readin
 });
 
 test('history state prevents reload loops if session storage is unavailable', async () => {
-    const first = harness({ storageUnavailable: true, responses: [{ status: 'verified' }] });
+    const first = harness({ storageUnavailable: true, responses: [{ status: 'verified', review_ready: true, progress_percent: 100 }] });
     await first.advance(0);
-    const second = harness({ storageUnavailable: true, historyState: first.window.history.state, responses: [{ status: 'verified' }] });
+    const second = harness({ storageUnavailable: true, historyState: first.window.history.state, responses: [{ status: 'verified', review_ready: true, progress_percent: 100 }] });
     await second.advance(0);
     assert.equal(first.reloads, 1);
     assert.equal(second.reloads, 0);
@@ -266,7 +297,7 @@ test('history state prevents reload loops if session storage is unavailable', as
 });
 
 test('falls back to an explicit reload if persistent guards are unavailable', async () => {
-    const ui = harness({ storageUnavailable: true, historyUnavailable: true, responses: [{ status: 'verified' }] });
+    const ui = harness({ storageUnavailable: true, historyUnavailable: true, responses: [{ status: 'verified', review_ready: true, progress_percent: 100 }] });
     await ui.advance(0);
     assert.equal(ui.reloads, 0);
     assert.equal(ui.reload.hidden, false);
@@ -329,7 +360,7 @@ test('repeated network or invalid status failures offer a manual status reload',
 });
 
 test('a successful status clears transient connection failures', async () => {
-    const ui = harness({ responses: [new Error('Network'), { status: 'processing' }, new Error('Network'), { status: 'verified' }] });
+    const ui = harness({ responses: [new Error('Network'), { status: 'processing' }, new Error('Network'), { status: 'verified', review_ready: true, progress_percent: 100 }] });
     await ui.advance(30000);
     assert.equal(ui.reloads, 1);
 });

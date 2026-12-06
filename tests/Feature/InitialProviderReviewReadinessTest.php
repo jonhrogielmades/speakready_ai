@@ -168,9 +168,10 @@ class InitialProviderReviewReadinessTest extends TestCase
         $providerCallsBeforeReview = Http::recorded()->count();
         $this->actingAs($user)->get(route('user.review', $session))
             ->assertOk()
-            ->assertSee('Overall Feedback Preview')
-            ->assertSee('Local feedback preview');
-        $this->assertDatabaseHas('interview_session_local_feedback_previews', [
+            ->assertSee('AI provider review is unavailable right now.')
+            ->assertDontSee('Overall Feedback Preview')
+            ->assertDontSee('Local feedback preview');
+        $this->assertDatabaseMissing('interview_session_local_feedback_previews', [
             'interview_session_id' => $session->id,
         ]);
         $this->assertSame($providerCallsBeforeReview, Http::recorded()->count());
@@ -196,7 +197,7 @@ class InitialProviderReviewReadinessTest extends TestCase
         $this->actingAs($user)->getJson(route('user.review.status', $session))
             ->assertOk()
             ->assertJsonPath('status', 'failed')
-            ->assertJsonPath('message', 'AI provider feedback is waiting for a provider connection. Your saved-answer feedback is available below.');
+            ->assertJsonPath('message', 'AI provider feedback is waiting for a provider connection. Your answers are saved.');
         $this->actingAs($user)->get(route('user.review', $session))
             ->assertOk()
             ->assertSee('AI provider feedback is waiting for a provider connection.');

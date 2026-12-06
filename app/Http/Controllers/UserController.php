@@ -48,7 +48,6 @@ use App\Services\TrustworthyAssessmentService;
 use App\Support\AccountNotificationSchema;
 use App\Support\ChatbotSchema;
 use App\Support\FeedbackEvidencePresenter;
-use App\Support\LocalFeedbackReportPresenter;
 use App\Support\GameSchema;
 use App\Support\LearningModuleSchema;
 use App\Support\ModuleChapterGate;
@@ -523,6 +522,9 @@ class UserController extends Controller
   'interview_sessions.category_id',
   'interview_sessions.assessment_mode',
   'interview_sessions.score_eligible',
+  'interview_sessions.status',
+  'interview_sessions.game_level_id',
+  'interview_sessions.feedback_status',
   'interview_sessions.created_at',
   ])
  ->with([
@@ -588,6 +590,7 @@ class UserController extends Controller
  );
  $totalPracticeDays = (int) ($activityCalendar->active_days?? 0);
  $historySessions = $sessions->sortByDesc('created_at')->take(12)->values();
+  $this->markProviderReviewReadiness($historySessions);
 
  $badgesEarned = is_array($profile->badges_earned)? $profile->badges_earned: json_decode($profile->badges_earned, true)?? [];
  $badges = $this->progressBadgesFor(
@@ -666,14 +669,12 @@ class UserController extends Controller
   && Str::contains(Str::lower($practiceScenario), Str::lower($search));
 
  $sessionsQuery = (clone $baseQuery)
-  ->select([
-  'interview_sessions.id',
-  'interview_sessions.category_id',
-  'interview_sessions.created_at',
-  ])
+  ->select('interview_sessions.*')
   ->with([
   'category:id,title',
   'score:id,interview_session_id,overall_readiness_score',
+  'feedback',
+  'answers.question',
   ])
   ->when(
   $selectedScenario!== '' && $selectedScenario!== $practiceScenario,
@@ -718,6 +719,7 @@ class UserController extends Controller
 
  return $session;
  });
+  $this->markProviderReviewReadiness($practiceHistorySessions, true);
   $perPage = 6;
   $currentPage = LengthAwarePaginator::resolveCurrentPage('page');
   $sessions = (new LengthAwarePaginator(
@@ -751,6 +753,9 @@ class UserController extends Controller
   $feedbackCategories = $hasFeedbackRecords? collect([$practiceScenario]): collect();
 
  $feedbackSummary = $this->feedbackCenterSummary($latestFeedbackSession);
+  if ($latestFeedbackSession) {
+  $latestFeedbackSession->setAttribute('provider_review_ready', ! ($feedbackSummary->needs_current_provider_review ?? true));
+  }
  $feedbackEvidence = ($feedbackSummary->needs_current_provider_review ?? false)
  ? null : FeedbackEvidencePresenter::forSession($latestFeedbackSession);
 
@@ -778,17 +783,13 @@ class UserController extends Controller
  return null;
  }
 
- $savedStatus = strtolower(trim((string) $session->feedback_status));
  $needsCurrentProviderReview = $session->status === 'completed'
  && $session->game_level_id === null
- && in_array($savedStatus, ['pending', 'processing', 'failed', 'verified'], true)
+  && ! (bool) data_get($session->action_plan ?? [], 'ended_early', false)
  && app(DetailedFeedbackReviewService::class)->shouldRefreshWithProvider($session);
  $score = $needsCurrentProviderReview ? null : $session->score;
- $localScore = $needsCurrentProviderReview
- ? data_get(LocalFeedbackReportPresenter::forReport($session), 'overall_score') : null;
- $overall = is_int($localScore) ? $localScore
- : (is_numeric($score?->overall_readiness_score?? null)
- ? max(0, min(100, (int) round($score->overall_readiness_score))) : null);
+  $overall = is_numeric($score?->overall_readiness_score?? null)
+  ? max(0, min(100, (int) round($score->overall_readiness_score))) : null;
  $metricRows = $this->feedbackCenterMetricRows($score);
  $focusMetric = $metricRows->sortBy('value')->first();
  $strongestMetric = $metricRows->sortByDesc('value')->first();
@@ -796,16 +797,12 @@ class UserController extends Controller
  ? $session->answers->first(fn ($answer) => trim((string) ($answer->voice_recording_path?? ''))!== '')
  : null;
  $hasVoiceEvidence = $voiceAnswer && trim((string) ($voiceAnswer->delivery_transcript?? ''))!== '';
- $rating = $needsCurrentProviderReview && $overall !== null
- ? 'Local estimate'
- : ($score?->readiness_band?: ($overall === null? 'Score pending': ($overall >= 90? 'Excellent': ($overall >= 70? 'Good': ($overall >= 50? 'Fair': 'Needs Practice')))));
+  $rating = $score?->readiness_band?: ($overall === null? 'Score pending': ($overall >= 90? 'Excellent': ($overall >= 70? 'Good': ($overall >= 50? 'Fair': 'Needs Practice'))));
  $headline = match (true) {
- $needsCurrentProviderReview && $overall !== null && ! $session->readinessScoreEligible()
- => 'Local score from your saved answers. This coached practice is not included in your readiness score.',
- $needsCurrentProviderReview && $overall !== null && $savedStatus === 'failed'
- => 'Local score from your saved answers. The AI provider review is unavailable right now.',
- $needsCurrentProviderReview && $overall !== null
- => 'Local score from your saved answers. The AI provider review is still being prepared.',
+  $needsCurrentProviderReview && $session->feedback_status === 'failed'
+  => 'The AI provider review is unavailable right now. Your answers are saved; please retry the review.',
+  $needsCurrentProviderReview
+  => 'The AI provider review is still being prepared. Your score will appear when it is complete.',
  $overall === null => 'Feedback is ready. Score is still pending.',
  $overall >= 85 => 'Strong readiness. Keep sharpening proof and pace.',
  $overall >= 70 => 'Good foundation. Focus on the next weak spot.',
@@ -817,9 +814,7 @@ class UserController extends Controller
  'scenario' => $session->practice_scenario?? $this->practiceScenarioLabel($session),
  'date' => $session->created_at?->format('M d, Y')?? '',
  'overall' => $overall,
- 'score_source' => $needsCurrentProviderReview
- ? ($overall === null ? 'pending' : 'local')
- : ($overall === null ? 'pending' : 'saved'),
+  'score_source' => $overall === null ? 'pending' : 'saved',
  'needs_current_provider_review' => $needsCurrentProviderReview,
  'rating' => $rating,
  'headline' => $headline,
@@ -950,10 +945,15 @@ class UserController extends Controller
  : null;
  $providerSummaryPreviewReady = $providerReviewPending
  && app(ProviderSessionPreviewService::class)->forSession($sessionRecord) !== null;
+  $providerReviewProgressPercent = $this->providerReviewProgressPercent(
+  $providerReviewStatus,
+  $providerAnswerProgress ?? [],
+  $providerSummaryPreviewReady
+  );
  $comparisonRows = $providerReviewPending ? [] : $this->comparisonRowsFor($sessionRecord);
  $reviewEvidence = $providerReviewPending ? null : FeedbackEvidencePresenter::forSession($sessionRecord);
 
- return $this->mobileView('user.review', compact('sessionRecord', 'comparisonRows', 'sessionEndedEarly', 'reviewEvidence', 'providerReviewPending', 'providerReviewStatus', 'providerReviewFailureMessage', 'preparedAnswerReviews', 'providerAnswerProgress', 'providerSummaryPreviewReady'));
+  return $this->mobileView('user.review', compact('sessionRecord', 'comparisonRows', 'sessionEndedEarly', 'reviewEvidence', 'providerReviewPending', 'providerReviewStatus', 'providerReviewFailureMessage', 'preparedAnswerReviews', 'providerAnswerProgress', 'providerSummaryPreviewReady', 'providerReviewProgressPercent'));
  }
 
  public function reviewStatus($id, DetailedFeedbackReviewService $reviewService, PreparedAnswerReviewService $preparedReviewService)
@@ -961,7 +961,7 @@ class UserController extends Controller
  $session = InterviewSession::where('user_id', Auth::id())->whereKey($id)->firstOrFail();
  abort_unless($session->status === 'completed' && ! (bool) data_get($session->action_plan ?? [], 'ended_early', false), 409);
  if ($session->game_level_id) {
- return response()->json(['status' => 'verified', 'retry_after_ms' => 5000])
+  return response()->json(['status' => 'verified', 'review_ready' => true, 'progress_percent' => 100, 'retry_after_ms' => 5000])
  ->header('Cache-Control', 'no-store, private');
  }
  // Polling is read-only. The job records progress in the database.
@@ -970,11 +970,16 @@ class UserController extends Controller
  ? $savedStatus : 'pending';
  $needsReview = $reviewService->shouldRefreshWithProvider($session);
  $status = $needsReview ? ($status === 'verified' ? 'pending' : $status) : 'verified';
+  $summaryPreviewReady = $status !== 'verified'
+  && app(ProviderSessionPreviewService::class)->forSession($session) !== null;
+  $progress = in_array($status, ['pending', 'processing', 'failed'], true)
+  ? $preparedReviewService->progressForSession($session) : [];
  $response = [
  'status' => $status,
+  'review_ready' => $status === 'verified',
+  'progress_percent' => $this->providerReviewProgressPercent($status, $progress, $summaryPreviewReady),
  'retry_after_ms' => 2000,
- 'summary_preview_ready' => $status !== 'verified'
- && app(ProviderSessionPreviewService::class)->forSession($session) !== null,
+  'summary_preview_ready' => $summaryPreviewReady,
  ];
  if ($status === 'failed') {
  $failureMessage = $this->reviewFailureMessage($session->feedback_failure_code);
@@ -983,7 +988,6 @@ class UserController extends Controller
  }
  }
  if (in_array($status, ['pending', 'processing', 'failed'], true)) {
- $progress = $preparedReviewService->progressForSession($session);
  $response['provider_progress'] = $progress;
  if (! isset($response['message']) && $progress['total'] > 0 && ($progress['verified'] > 0 || $progress['processing'] > 0)) {
  $response['message'] = $status === 'failed' && $progress['verified'] > 0
@@ -997,15 +1001,55 @@ class UserController extends Controller
  ->header('Cache-Control', 'no-store, private');
  }
 
+  /** A percent of completed provider artifacts; final validation alone unlocks 100%. */
+  private function providerReviewProgressPercent(string $status, array $progress, bool $summaryPreviewReady): int
+  {
+  if ($status === 'verified') {
+  return 100;
+  }
+
+  $total = max(0, (int) ($progress['total'] ?? 0));
+  if ($total === 0) {
+  return 0;
+  }
+
+  $verified = max(0, min($total, (int) ($progress['verified'] ?? 0)));
+  $completed = $verified + ($summaryPreviewReady ? 1 : 0);
+
+  return min(99, intdiv($completed * 99, $total + 1));
+  }
+
+  /** Mark history actions using the same saved-provider gate as the review page. */
+  private function markProviderReviewReadiness(iterable $sessions, bool $modelsAreComplete = false): void
+  {
+  $items = collect($sessions);
+  $ids = $items->pluck('id')->filter()->unique()->values();
+  if ($ids->isEmpty()) {
+  return;
+  }
+
+  $current = $modelsAreComplete ? $items->keyBy('id') : InterviewSession::query()
+  ->whereIn('id', $ids->all())
+  ->with(['answers.question', 'feedback', 'score'])
+  ->get()->keyBy('id');
+  $reviewService = app(DetailedFeedbackReviewService::class);
+  foreach ($items as $session) {
+  $record = $current->get($session->id);
+  $session->setAttribute('provider_review_ready', $record instanceof InterviewSession
+  && $record->status === 'completed'
+  && ($record->game_level_id !== null || ! $reviewService->shouldRefreshWithProvider($record)));
+  }
+  }
+
  private function reviewFailureMessage(?string $failureCode): ?string
  {
  return match ($failureCode) {
- 'ai_evaluation_disabled' => 'AI interview evaluation is disabled in server settings. Your saved-answer feedback is available below.',
- 'no_provider_credentials' => 'AI provider feedback is waiting for a provider connection. Your saved-answer feedback is available below.',
- 'provider_authentication' => 'The AI provider rejected its credentials. Your saved-answer feedback is available while the connection is repaired.',
- 'provider_model' => 'The AI provider could not use its configured model. Your saved-answer feedback is available while the model is repaired.',
- 'provider_rate_limit', 'provider_circuit_open' => 'The AI provider is temporarily busy. Your saved-answer feedback is available below.',
- 'provider_timeout', 'provider_network', 'provider_server_error' => 'The AI provider did not complete the review. Your saved-answer feedback is available below.',
+  'ai_evaluation_disabled' => 'AI interview evaluation is disabled in server settings. Your answers are saved; the provider review is unavailable.',
+  'no_provider_credentials' => 'AI provider feedback is waiting for a provider connection. Your answers are saved.',
+  'provider_authentication' => 'The AI provider rejected its credentials. Your answers are saved while the connection is repaired.',
+  'provider_model' => 'The AI provider could not use its configured model. Your answers are saved while the model is repaired.',
+  'provider_rate_limit', 'provider_circuit_open' => 'The AI provider is temporarily busy. Your answers are saved; please retry the review.',
+  'provider_timeout', 'provider_network', 'provider_server_error' => 'The AI provider did not complete the review. Your answers are saved; please retry the review.',
  default => null,
  };
  }
@@ -4487,6 +4531,9 @@ class UserController extends Controller
  $sessionColumns = [
   'interview_sessions.id',
   'interview_sessions.category_id',
+  'interview_sessions.status',
+  'interview_sessions.game_level_id',
+  'interview_sessions.feedback_status',
   'interview_sessions.difficulty',
   'interview_sessions.target_position',
   'interview_sessions.num_questions',
@@ -4525,6 +4572,8 @@ class UserController extends Controller
    ->withQueryString();
   $recentSessionsClientPager = false;
  }
+  $this->markProviderReviewReadiness($recentSessions instanceof LengthAwarePaginator
+  ? $recentSessions->getCollection() : $recentSessions);
 
  $scoredSessions = $this->scoredSessions($sessions);
 

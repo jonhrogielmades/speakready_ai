@@ -99,9 +99,12 @@
  Practice again
  </a>
  @if($latestFeedbackSession)
+ @php
+ $latestReviewReady = $latestFeedbackSession->status !== 'completed' || (bool) $latestFeedbackSession->game_level_id || (bool) ($latestFeedbackSession->provider_review_ready ?? false);
+ @endphp
  <a href="{{ route('user.review', $latestFeedbackSession->id) }}" class="feedback-summary-action">
  <i class="fa-solid fa-chart-simple" aria-hidden="true"></i>
- AI Feedback Review
+ {{ $latestReviewReady ? 'AI Feedback Review' : ($latestFeedbackSession->feedback_status === 'failed' ? 'Retry AI review' : 'Check AI progress') }}
  </a>
  @endif
  </div>

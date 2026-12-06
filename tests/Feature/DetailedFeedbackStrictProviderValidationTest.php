@@ -195,6 +195,27 @@ class DetailedFeedbackStrictProviderValidationTest extends TestCase
         $this->assertSame('openai', $savedAnswer->fresh()->ai_provider);
     }
 
+    public function test_legacy_local_fallback_answer_is_not_a_ready_provider_review(): void
+    {
+        $answer = $this->answer();
+        $answer->forceFill([
+            'ai_provider' => 'local',
+            'ai_feedback' => 'A locally generated answer review.',
+            'better_sample_answer' => 'A locally generated possible answer.',
+            'coaching_feedback' => ['local_fallback' => true, 'local_fallback_reason' => 'provider_failure'],
+        ])->save();
+
+        $state = $this->app->make(DetailedFeedbackReviewService::class)
+            ->answerReviewProviderState($answer->fresh('question'));
+
+        $this->assertFalse($state['feedback_ready']);
+        $this->assertFalse($state['possible_answer_ready']);
+        $this->assertSame('', $state['feedback']);
+        $this->assertSame('', $state['possible_answer']);
+        $this->assertArrayNotHasKey('local_fallback', $state);
+        $this->assertArrayNotHasKey('source', $state);
+    }
+
     public function test_prepared_answer_keeps_its_provider_when_another_provider_writes_the_session_summary(): void
     {
         $answer = $this->answer();
@@ -618,7 +639,7 @@ class DetailedFeedbackStrictProviderValidationTest extends TestCase
             $this->actingAs($user)->withHeader('User-Agent', $agent)
                 ->get(route('user.review', $session))
                 ->assertOk()
-                ->assertSee('Your feedback is available below.')
+                ->assertSee('Your saved answers are shown below. AI feedback will appear after a provider review passes validation.')
                 ->assertDontSee('Overall Review')
                 ->assertSee('Possible Answer')
                 ->assertDontSee('international award')
@@ -653,7 +674,7 @@ class DetailedFeedbackStrictProviderValidationTest extends TestCase
         foreach (['desktop', 'mobile'] as $layout) {
             $this->actingAs($user)->get(route('user.review', $session).'?sr_layout='.$layout)
                 ->assertOk()
-                ->assertSee('Your feedback is available below.')
+                ->assertSee('Available AI provider feedback is shown below alongside your saved answers.')
                 ->assertSeeText($item['ai_feedback'])
                 ->assertSeeText($item['better_sample_answer'])
                 ->assertDontSee('Overall Review');
@@ -664,7 +685,7 @@ class DetailedFeedbackStrictProviderValidationTest extends TestCase
         $this->actingAs($user)->get(route('user.review', $session).'?sr_layout=desktop')
             ->assertOk()
             ->assertDontSee($item['better_sample_answer'])
-            ->assertSee('Local feedback preview');
+            ->assertSee('Your saved answers are shown below. AI feedback will appear after a provider review passes validation.');
     }
 
     public function test_changed_answers_show_pending_provider_review_and_score_until_refresh(): void
@@ -685,7 +706,7 @@ class DetailedFeedbackStrictProviderValidationTest extends TestCase
         foreach (['desktop', 'mobile'] as $layout) {
             $this->actingAs($user)->get(route('user.review', $session).'?sr_layout='.$layout)
                 ->assertOk()
-                ->assertSee('Your feedback is available below.')
+                ->assertSee('Your saved answers are shown below. AI feedback will appear after a provider review passes validation.')
                 ->assertDontSee('Overall Review')
                 ->assertSee('Possible Answer')
                 ->assertDontSee('I mapped the support handoff issue')

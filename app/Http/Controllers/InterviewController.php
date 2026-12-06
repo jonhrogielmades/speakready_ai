@@ -1515,7 +1515,7 @@ return response()->json([
  }
 
   if (! $gameLevel && $session->status === 'completed') {
-  return $this->completedProviderInterviewResponse($request, $session);
+   return $this->completedProviderInterviewResponse($request, $session, true);
   }
 
   if ($session->status === 'completed') {
@@ -1678,7 +1678,6 @@ return response()->json([
  session(['active_interview_feedback_provider' => $feedbackProvider]);
  }
  $aiFeedback = $this->safeInterviewFeedback($session, $gameLevel, $sessionData, $answersData, $feedbackProvider);
-  $localFeedbackFallback = $this->isLocalFeedbackFallback($aiFeedback);
  $feedbackEvidenceProvider = $this->feedbackEvidenceProvider($aiFeedback, $feedbackProvider);
  $assessment = app(TrustworthyAssessmentService::class);
  DB::beginTransaction();
@@ -1748,10 +1747,6 @@ return response()->json([
  is_scalar($qFeedback['better_sample_answer_source']?? null)? (string) $qFeedback['better_sample_answer_source']: null,
  is_scalar($qFeedback['better_sample_answer_provider']?? null)? (string) $qFeedback['better_sample_answer_provider']: null
  );
-  if ($localFeedbackFallback) {
-  $coachingFeedback['local_fallback'] = true;
-  $coachingFeedback['local_fallback_reason'] = trim((string) ($aiFeedback['_local_fallback_reason']?? 'provider_failure'));
-  }
  $answer->update([
  'ai_feedback' => trim((string) ($qFeedback['ai_feedback']?? '')),
  'better_sample_answer' => trim((string) ($qFeedback['better_sample_answer']?? '')),
@@ -1798,16 +1793,8 @@ return response()->json([
  $evaluatedAnswers,
  $session,
  $sFeedback,
- $feedbackEvidenceProvider,
-  array_merge(
-  is_array($aiFeedback['review_context']?? null)? $aiFeedback['review_context']: [],
-  $localFeedbackFallback? [
-  'local_fallback' => true,
-  'local_fallback_reason' => trim((string) ($aiFeedback['_local_fallback_reason']?? 'provider_failure')),
-  'providers_attempted' => $aiFeedback['_providers_attempted']?? [],
-  'provider_failure_reasons' => $aiFeedback['_provider_failure_reasons']?? [],
-  ]: []
-  )
+  $feedbackEvidenceProvider,
+  is_array($aiFeedback['review_context']?? null)? $aiFeedback['review_context']: []
  );
 
  // Game perks affect game progression, never the stored assessment score.
@@ -1864,7 +1851,7 @@ return response()->json([
  'session_state' => null,
  ]);
 
-  if (! $gameLevel && ! $localFeedbackFallback) {
+   if (! $gameLevel) {
  app(DetailedFeedbackReviewService::class)->acceptGeneratedProviderReview($session, $aiFeedback, $answersData, $sessionData);
  }
 
@@ -1983,9 +1970,7 @@ return response()->json([
  true,
  [
   'title' => 'AI Feedback Ready',
-  'message' => $localFeedbackFallback
-  ? "Your saved-answer feedback is ready while AI providers recover. Overall score: {$overall}%."
-  : "Your AI interview feedback is ready. Overall score: {$overall}%.",
+   'message' => "Your AI interview feedback is ready. Overall score: {$overall}%.",
  'icon' => 'fa-flag-checkered',
  'type' => 'success',
  'push' => true,
@@ -2058,9 +2043,45 @@ return response()->json([
  }
  }
 
-  private function completedProviderInterviewResponse(Request $request, InterviewSession $session)
+  private function completedProviderInterviewResponse(Request $request, InterviewSession $session, bool $retryFailed = false)
   {
-  $verified = ! app(DetailedFeedbackReviewService::class)->shouldRefreshWithProvider($session);
+  $reviewService = app(DetailedFeedbackReviewService::class);
+  if ($retryFailed && $session->feedback_status === 'failed'
+  && SystemSettings::enabled('int_ai_eval', true)
+  && $reviewService->hasConfiguredProvider()
+  && $reviewService->shouldRefreshWithProvider($session)) {
+  $claimToken = (string) Str::uuid();
+  $claimed = InterviewSession::query()->whereKey($session->id)
+  ->where('status', 'completed')
+  ->where('feedback_status', 'failed')
+  ->update([
+  'feedback_status' => 'pending',
+  'feedback_failure_code' => null,
+  'feedback_completed_at' => null,
+  'feedback_processing_token' => $claimToken,
+  ]);
+  if ($claimed === 1) {
+  try {
+  GenerateInterviewFeedback::dispatch((int) $session->id, (int) $session->user_id);
+  } catch (\Throwable $dispatchError) {
+  InterviewSession::query()->whereKey($session->id)
+  ->where('feedback_status', 'pending')
+  ->where('feedback_processing_token', $claimToken)
+  ->update([
+  'feedback_status' => 'failed',
+  'feedback_failure_code' => 'queue_dispatch_failed',
+  'feedback_processing_token' => null,
+  ]);
+  Log::error('Provider interview feedback retry could not be queued.', [
+  'session_id' => $session->id,
+  'error_type' => $dispatchError::class,
+  ]);
+  }
+  }
+  $session->refresh();
+  }
+
+  $verified = ! $reviewService->shouldRefreshWithProvider($session);
   if ($verified && $session->feedback_status !== 'verified') {
   $session->forceFill([
   'feedback_status' => 'verified',
@@ -2480,7 +2501,10 @@ return response()->json([
  'is_skipped' => false,
  'expected_guide' => $answer->question->expected_guide?? null,
  'mapped_skills' => $answer->question->mapped_skills?? [],
- ]], $provider);
+  ]], $provider, false, false, [
+  'require_provider_narratives' => true,
+  'allow_provider_completion' => true,
+  ]);
  } catch (\Throwable $error) {
  Log::warning('Retry answer feedback generation failed after answer save.', [
  'answer_id' => $retry->id,
@@ -2493,7 +2517,8 @@ return response()->json([
 
  $feedbackEvidenceProvider = $this->feedbackEvidenceProvider($feedback, $provider);
  $qFeedback = $feedback['per_question_feedback'][0]?? null;
- if ($qFeedback) {
+  if ($qFeedback && ($feedback['_strict_validation_passed']?? false) === true
+  && in_array(AIService::normalizeProviderKey($feedback['_provider_key']?? null), ['openai', 'gemini', 'groq', 'cohere'], true)) {
  $retryScore = $this->scoreValue($qFeedback['score']?? 0);
  $betterAnswer = trim((string) ($qFeedback['better_sample_answer']?? ''));
  try {
@@ -2516,25 +2541,9 @@ return response()->json([
  'next_level' => 'Retry the evaluation when feedback services are available.',
  ];
  }
- $coachingFeedback = $this->safeCoachingFeedback(
- $session,
- $answer->question,
- (string) ($retry->answer_text?? ''),
- $this->coachingMetricsFromAnswer(
- $retry,
- $this->scoreValue($qFeedback['scoring_confidence']?? 0),
- $session,
- $this->coachingEvaluationMetrics($qFeedback)
- ),
- is_array($retry->observation_data)? $retry->observation_data: [],
- 'retry_feedback'
- );
- $coachingFeedback = $this->withPossibleAnswerProviderMetadata(
- $coachingFeedback,
- $feedbackEvidenceProvider,
- is_scalar($qFeedback['better_sample_answer_source']?? null)? (string) $qFeedback['better_sample_answer_source']: null,
- is_scalar($qFeedback['better_sample_answer_provider']?? null)? (string) $qFeedback['better_sample_answer_provider']: null
- );
+  $providerCoaching = array_key_exists('provider_coaching', $qFeedback)
+  ? (is_array($qFeedback['provider_coaching'])? $qFeedback['provider_coaching']: [])
+  : (is_array($qFeedback['coaching']?? null)? $qFeedback['coaching']: []);
  try {
  $retry->update([
  'ai_feedback' => $qFeedback['ai_feedback']?? '',
@@ -2550,7 +2559,7 @@ return response()->json([
  'rubric_level' => $rubric['level'],
  'recommendation_text' => $rubric['next_level'],
  'improved_answer_source' => 'candidate_facts',
- 'coaching_feedback' => $coachingFeedback,
+  'coaching_feedback' => $providerCoaching,
  'ai_provider' => $feedbackEvidenceProvider,
  ]);
  } catch (\Throwable $error) {
@@ -2559,14 +2568,21 @@ return response()->json([
  'session_id' => $session->id,
  'error_type' => $error::class,
  ]);
+  $retry->forceFill(['coaching_feedback' => []])->save();
  }
+  } else {
+  // The retry remains saved, but local answer coaching must not stand in for
+  // a provider response when every provider attempt fails validation.
+  $retry->forceFill(['coaching_feedback' => []])->save();
  }
 
  $retry->refresh();
- $coachingHtml = $this->mobileView('partials.interview-answer-coaching', [
- 'answer' => $retry,
- 'sessionRecord' => $session,
- ])->render();
+  $providerFeedbackReady = trim((string) ($retry->ai_feedback?? '')) !== ''
+  && in_array(AIService::normalizeProviderKey($retry->ai_provider), ['openai', 'gemini', 'groq', 'cohere'], true);
+  $coachingHtml = $providerFeedbackReady? view('shared.partials.provider-retry-coaching', [
+  'answer' => $retry,
+  'question' => $answer->question,
+  ])->render(): '';
 
  ActivityLogger::log(
  Auth::user(),
@@ -2578,6 +2594,7 @@ return response()->json([
 
  return response()->json([
  'success' => true,
+  'feedback_status' => $providerFeedbackReady? 'verified': 'failed',
  'attempt_number' => $retry->attempt_number,
  'score' => $retry->score?? 0,
  'clarity_score' => $retry->clarity_score?? 0,
@@ -2589,11 +2606,11 @@ return response()->json([
  'scoring_confidence' => $retry->scoring_confidence,
  'rubric_level' => $retry->rubric_level,
  'evidence_map' => $retry->evidence_map,
- 'ai_feedback' => $retry->ai_feedback?: 'Retry saved. The AI note was not available.',
- 'display_ai_feedback' => review_feedback_without_question_text($retry->ai_feedback?: 'Retry saved. The AI note was not available.', $answer->question),
+  'ai_feedback' => $providerFeedbackReady? $retry->ai_feedback: '',
+  'display_ai_feedback' => $providerFeedbackReady? review_feedback_without_question_text($retry->ai_feedback, $answer->question): '',
  'better_sample_answer' => $retry->better_sample_answer?: '',
  'follow_up_question' => $retry->follow_up_question?: '',
- 'coaching_feedback' => $retry->coaching_feedback?? [],
+  'coaching_feedback' => $providerFeedbackReady? ($retry->coaching_feedback?? []): [],
  'coaching_html' => $coachingHtml,
  'created_at' => optional($retry->created_at)->format('M d, Y g:i A'),
  ]);
@@ -2627,18 +2644,6 @@ return response()->json([
 
  return false;
  }
- }
-
- private function completedSessionHasLocalFallbackFeedback(InterviewSession $session): bool
- {
- return InterviewAnswer::where('interview_session_id', $session->id)
- ->whereNull('retry_of_answer_id')
- ->where(function ($query) {
- $query->whereNull('ai_provider')
- ->orWhere('ai_provider', '')
- ->orWhereIn('ai_provider', ['local', 'localmodel']);
- })
- ->exists();
  }
 
  private function completedSessionFeedbackIsStale(InterviewSession $session): bool
@@ -6820,19 +6825,10 @@ return response()->json([
  }
 
  if (! SystemSettings::enabled('int_ai_eval', true)) {
-  return $this->localInterviewFeedbackFallback(
-  $session,
-  $sessionData,
-  $answersData,
-  new AiFeedbackProviderFailureException([])
-  );
+   throw new AiFeedbackProviderFailureException([]);
  }
 
-  try {
-  return $this->generateInterviewFeedbackForSession($session, $gameLevel, $sessionData, $answersData, $feedbackProvider);
-  } catch (AiFeedbackProviderFailureException $providerError) {
-  return $this->localInterviewFeedbackFallback($session, $sessionData, $answersData, $providerError);
-  }
+   return $this->generateInterviewFeedbackForSession($session, $gameLevel, $sessionData, $answersData, $feedbackProvider);
  }
 
  protected function generateInterviewFeedbackForSession(
@@ -6866,59 +6862,6 @@ return response()->json([
  ]
  );
  }
-
-  /**
-   * A provider failure must not turn a completed interview into a retry-only
-   * state. The local path is quality-gated, answer-grounded, and falls back
-   * deterministically when the local model is unavailable or unsafe.
-   */
-  private function localInterviewFeedbackFallback(
-  InterviewSession $session,
-  array $sessionData,
-  array $answersData,
-  AiFeedbackProviderFailureException $providerError
-  ): array {
-  try {
-  $feedback = AIService::generateLocalFeedback($sessionData, $answersData);
-  if (! is_array($feedback['per_question_feedback']?? null)
-  || count($feedback['per_question_feedback']) !== count($answersData)) {
-  throw new \RuntimeException('The local feedback fallback did not cover every saved answer.');
-  }
-
-  $feedback['_local_fallback'] = true;
-  $feedback['_local_fallback_reason'] = $providerError->failureCode();
-  $feedback['_providers_attempted'] = $providerError->attemptedProviders();
-  $feedback['_provider_failure_reasons'] = $providerError->failureReasons();
-
-  Log::warning('AI feedback providers failed; completed the interview with local evidence feedback.', [
-  'session_id' => $session->id,
-  'user_id' => $session->user_id,
-  'failure_code' => $providerError->failureCode(),
-  'providers_attempted' => $providerError->attemptedProviders(),
-  ]);
-
-  return $feedback;
-  } catch (\Throwable $localError) {
-  Log::error('Local interview feedback fallback failed after provider failure.', [
-  'session_id' => $session->id,
-  'user_id' => $session->user_id,
-  'provider_failure_code' => $providerError->failureCode(),
-  'error_type' => $localError::class,
-  'message' => Str::limit($localError->getMessage(), 300),
-  ]);
-
-  throw $providerError;
-  }
-  }
-
-  private function isLocalFeedbackFallback(array $feedback): bool
-  {
-  if (($feedback['_local_fallback']?? false) === true) {
-  return true;
-  }
-
-  return in_array(AIService::normalizeProviderKey($feedback['_provider_key']?? null), ['local', 'localmodel'], true);
-  }
 
  private function learningGameFeedback(GameLevel $gameLevel, array $sessionData, array $answersData): array
  {

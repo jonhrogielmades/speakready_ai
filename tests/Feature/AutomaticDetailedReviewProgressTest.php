@@ -147,6 +147,8 @@ class AutomaticDetailedReviewProgressTest extends TestCase
             ->assertOk()
             ->assertExactJson([
                 'status' => 'pending',
+                'review_ready' => false,
+                'progress_percent' => 0,
                 'retry_after_ms' => 2000,
                 'summary_preview_ready' => false,
                 'provider_progress' => ['total' => 0, 'verified' => 0, 'processing' => 0, 'pending' => 0, 'failed' => 0],
@@ -201,6 +203,8 @@ class AutomaticDetailedReviewProgressTest extends TestCase
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
             ->assertOk()
             ->assertJsonPath('status', 'processing')
+            ->assertJsonPath('review_ready', false)
+            ->assertJsonPath('progress_percent', 0)
             ->assertJsonPath('provider_progress.total', 2)
             ->assertJsonPath('provider_progress.verified', 0)
             ->assertJsonPath('provider_progress.processing', 1)
@@ -219,11 +223,17 @@ class AutomaticDetailedReviewProgressTest extends TestCase
         $this->mockStatusService(true, true);
 
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
-            ->assertOk()->assertJsonPath('status', 'pending');
+            ->assertOk()
+            ->assertJsonPath('status', 'pending')
+            ->assertJsonPath('review_ready', false)
+            ->assertJsonPath('progress_percent', 0);
 
         $this->mockStatusService(false, false);
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
-            ->assertOk()->assertJsonPath('status', 'verified');
+            ->assertOk()
+            ->assertJsonPath('status', 'verified')
+            ->assertJsonPath('review_ready', true)
+            ->assertJsonPath('progress_percent', 100);
 
         Queue::assertNothingPushed();
         Http::assertNothingSent();
@@ -241,7 +251,9 @@ class AutomaticDetailedReviewProgressTest extends TestCase
         $this->actingAs($user)->getJson(route('user.review.status', $session->id))
             ->assertOk()
             ->assertJsonPath('status', 'failed')
-            ->assertJsonPath('message', 'AI interview evaluation is disabled in server settings. Your saved-answer feedback is available below.');
+            ->assertJsonPath('review_ready', false)
+            ->assertJsonPath('progress_percent', 0)
+            ->assertJsonPath('message', 'AI interview evaluation is disabled in server settings. Your answers are saved; the provider review is unavailable.');
 
         $session->forceFill(['feedback_status' => 'pending'])->save();
         $this->mockStatusService(true, false);

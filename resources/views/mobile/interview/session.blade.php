@@ -6647,10 +6647,12 @@ return fallbackText;
 const finishReviewRequestTimeoutMs = 195000;
 const finishReviewProcessingRetryWindowMs = 180000;
 const finishRequiresProviderReview = @json(! $sessionRecord->game_level_id);
+const finishReviewStatusUrl = @json(route('user.review.status', $sessionRecord));
 let finishReviewChecklistTimers = [];
 let finishReviewProgressTimer = null;
 let finishReviewProgressValue = 0;
 let finishReviewRedirectUrl = '';
+let finishReviewRecoveryUrl = '';
 let finishReviewPrefetchPromise = null;
 let finishReviewPrefetchController = null;
 let finishReviewNavigationStarted = false;
@@ -6717,25 +6719,25 @@ finishReviewProgressValue = Math.max(0, Math.min(100, Math.round(Number(value) |
 const bar = document.getElementById('finishReviewProgressBar');
 const percent = document.getElementById('finishReviewProgressPercent');
 const track = document.querySelector('#finishTransitionOverlay .finish-review-progress-track');
-const waiting = finishReviewProgressValue >= 90 && finishReviewProgressValue < 100;
+const waiting = finishReviewProgressValue >= 95 && finishReviewProgressValue < 100;
 if (bar) bar.style.width = `${finishReviewProgressValue}%`;
-if (percent) percent.textContent = waiting ? 'Finalizing…' : `${finishReviewProgressValue}%`;
+if (percent) percent.textContent = `${finishReviewProgressValue}%`;
 if (track) {
 track.setAttribute('aria-valuenow', String(finishReviewProgressValue));
-track.setAttribute('aria-valuetext', finishReviewProgressValue >= 100 ? 'Report ready' : (waiting ? 'Finalizing report' : 'Preparing report'));
+track.setAttribute('aria-valuetext', finishReviewProgressValue >= 100 ? 'Report ready' : `${finishReviewProgressValue}% of AI review ready`);
 track.classList.toggle('is-waiting', waiting);
 }
 }
 
 function setFinishViewReviewReady(ready, redirectUrl = '') {
-if (ready && redirectUrl) finishReviewRedirectUrl = redirectUrl;
-if (!ready) finishReviewRedirectUrl = '';
+const canOpen = Boolean(ready && redirectUrl && finishReviewProgressValue === 100);
+finishReviewRedirectUrl = canOpen ? redirectUrl : '';
 const button = document.getElementById('finishViewReviewButton');
 if (!button) return;
-button.hidden = !ready;
-button.disabled = !ready;
-button.setAttribute('aria-disabled', ready? 'false': 'true');
-button.classList.toggle('is-ready', Boolean(ready));
+button.hidden = !canOpen;
+button.disabled = !canOpen;
+button.setAttribute('aria-disabled', canOpen? 'false': 'true');
+button.classList.toggle('is-ready', canOpen);
 button.classList.remove('is-navigating');
 const label = button.querySelector('.finish-review-button-label');
 if (label) label.textContent = 'View Feedback';
@@ -6745,6 +6747,7 @@ function resetFinishReviewLoading() {
 clearFinishReviewProgressTimer();
 cancelFinishReviewPrefetch();
 finishReviewRedirectUrl = '';
+finishReviewRecoveryUrl = '';
 finishReviewNavigationStarted = false;
 const title = document.getElementById('finishTransitionTitle');
 const message = document.getElementById('finishTransitionMessage');
@@ -6756,16 +6759,7 @@ setFinishViewReviewReady(false);
 
 function startFinishReviewProgress() {
 resetFinishReviewLoading();
-setFinishReviewProgress(8);
-finishReviewProgressTimer = window.setInterval(() => {
-const step = finishReviewProgressValue < 44 ? 4 : (finishReviewProgressValue < 72 ? 2 : 1);
-setFinishReviewProgress(Math.min(90, finishReviewProgressValue + step));
-if (finishReviewProgressValue >= 90) {
- const message = document.getElementById('finishTransitionMessage');
- if (message) message.textContent = 'Finalizing your report securely. This can take a moment.';
-clearFinishReviewProgressTimer();
-}
-}, 1000);
+setFinishReviewProgress(0);
 }
 
  function finishReviewResponseModeLabel() {
@@ -6851,10 +6845,45 @@ resetFinishReviewLoading();
  document.body.classList.toggle('finish-transition-active', visible);
  }
 
+async function waitForProviderReviewToFinish() {
+const deadline = Date.now() + 600000;
+let failedChecks = 0;
+let checkCount = 0;
+while (Date.now() < deadline) {
+try {
+const response = await managedFetch(finishReviewStatusUrl, {
+method: 'GET',
+cache: 'no-store',
+headers: { Accept: 'application/json' },
+timeoutMs: 15000
+});
+if (!response.ok) throw new Error('The AI review status could not be checked.');
+const status = (await parseResponsePayload(response)).data;
+failedChecks = 0;
+const reportedPercent = Number(status.progress_percent);
+if (Number.isFinite(reportedPercent)) setFinishReviewProgress(Math.max(0, Math.min(99, reportedPercent)));
+if (status.status === 'verified' && status.review_ready === true) return;
+if (status.status === 'failed') {
+const failure = new Error(status.message || 'The AI provider review could not be completed. Please retry.');
+failure.providerFailure = true;
+throw failure;
+}
+const message = document.getElementById('finishTransitionMessage');
+if (message) message.textContent = status.message || 'Your answers are saved. AI providers are reviewing the interview.';
+} catch (error) {
+if (error.providerFailure) throw error;
+failedChecks += 1;
+if (failedChecks >= 3) throw new Error('Automatic AI review status checks stopped. Your answers are saved; please retry.');
+}
+await waitForFeedbackRetry(2000, checkCount++);
+}
+throw new Error('The AI review is still processing. Your answers are saved; please retry later.');
+}
+
 async function completeFinishReviewLoading(redirectUrl) {
 clearFinishReviewProgressTimer();
 completeFinishReviewChecklist();
-setFinishReviewProgress(98);
+setFinishReviewProgress(Math.max(finishReviewProgressValue, 99));
 const title = document.getElementById('finishTransitionTitle');
 const message = document.getElementById('finishTransitionMessage');
 if (title) title.innerHTML = 'AI Feedback <span>Ready</span>';
@@ -6867,7 +6896,7 @@ document.getElementById('finishViewReviewButton')?.focus();
 }
 
 async function viewDetailedReview() {
-if (!finishReviewRedirectUrl || finishReviewNavigationStarted) return;
+if (!finishReviewRedirectUrl || finishReviewProgressValue !== 100 || finishReviewNavigationStarted) return;
 finishReviewNavigationStarted = true;
 const button = document.getElementById('finishViewReviewButton');
 if (button) {
@@ -6930,10 +6959,16 @@ startFinishReviewProgress();
 
   if (response.status === 202 && data.redirect_url && data.review_ready === false) {
   window.SpeakReadyInterviewSetupDraft?.clear();
-   await clearVoiceAudioCacheForSession();
-  clearFinishReviewProgressTimer();
+  await clearVoiceAudioCacheForSession();
+  finishReviewRecoveryUrl = data.redirect_url;
+  if (finishRequiresProviderReview) {
+  await exitMobileFullscreen();
+  await waitForProviderReviewToFinish();
+  await completeFinishReviewLoading(data.redirect_url);
+  } else {
   await exitMobileFullscreen();
   window.location.replace(data.redirect_url);
+  }
   return true;
   }
 
@@ -6983,16 +7018,21 @@ await completeFinishReviewLoading(data.redirect_url);
 clearFinishReviewProgressTimer();
 setFinishViewReviewReady(false);
  overlay?.classList.add('finish-transition-error');
- if (title) title.textContent = 'Report not finished';
- if (message) message.textContent = 'Your answers are saved. Retry the report or return to your answer.';
+ if (title) title.textContent = finishReviewRecoveryUrl ? 'AI review needs attention' : 'Report not finished';
+ if (message) message.textContent = finishReviewRecoveryUrl
+ ? 'Your answers are saved. Open the AI review page to check progress or retry the providers.'
+ : 'Your answers are saved. Retry the report or return to your answer.';
  if (failureAlert) {
  failureAlert.textContent = alertMessage;
  failureAlert.hidden = false;
  }
  overlay?.setAttribute('role', 'alert');
  overlay?.setAttribute('aria-live', 'assertive');
- if (retryButton) retryButton.style.display = 'inline-flex';
- if (backButton) backButton.style.display = 'inline-flex';
+ if (retryButton) {
+ retryButton.style.display = 'inline-flex';
+ retryButton.textContent = finishReviewRecoveryUrl ? 'Open AI review status' : 'Retry report';
+ }
+ if (backButton) backButton.style.display = finishReviewRecoveryUrl ? 'none' : 'inline-flex';
  setFinishTransitionVisible(true);
  window.requestAnimationFrame(() => retryButton?.focus());
  showSessionNotice(alertMessage, 'error', true);
@@ -7027,6 +7067,10 @@ setFinishViewReviewReady(false);
  }
 
  function retryFinishInterview() {
+ if (finishReviewRecoveryUrl) {
+ window.location.replace(finishReviewRecoveryUrl);
+ return;
+ }
  const backButton = document.getElementById('finishBackButton');
  if (backButton) backButton.style.display = 'none';
  if (!feedbackSubmissionInFlight) finishInterview();
