@@ -559,6 +559,7 @@ class InterviewController extends Controller
  $currentQuestionIndex = $this->hasPreparedInterviewQuestionSet($lockedSession)
   ? min(
    (int) $lockedSession->num_questions,
+   (int) $lockedSession->current_question_index,
    InterviewAnswer::where('interview_session_id', $lockedSession->id)
     ->whereNull('retry_of_answer_id')
     ->count()
@@ -780,12 +781,26 @@ class InterviewController extends Controller
  $existingNextQuestion = $this->nextQuestionInSequence($questionSequence, $currentQuestionIndex, $targetQuestionCount);
  if ($existingNextQuestion) {
  if ($this->isPreparedInterviewQuestionSequence($questionSequence, $session)) {
+  $adaptiveNextQuestion = null;
+  // A retried request must reuse the question chosen by the first request.
+  // If that request stopped after saving the answer, the prepared role question
+  // remains a safe next turn without another provider call.
+  if ($followUpEnabled && ! $resumeSavedAnswer && $previousAnswer === null) {
+   $adaptiveNextQuestion = $this->tryAdaptivePreparedInterviewQuestion(
+    $session,
+    $existingNextQuestion,
+    $interviewerInputText,
+    $questionSequence,
+    $currentQuestionIndex,
+    $targetQuestionCount
+   );
+  }
   $revealedIndex = InterviewAnswer::where('interview_session_id', $session->id)
    ->whereNull('retry_of_answer_id')
    ->count();
   $session->forceFill(['current_question_index' => min($targetQuestionCount - 1, $revealedIndex)])->save();
 
-  return $this->nextQuestionResponse($existingNextQuestion);
+  return $this->nextQuestionResponse($adaptiveNextQuestion ?? $existingNextQuestion);
  }
 
  $nextQuestionAlreadyAnswered = InterviewAnswer::where('interview_session_id', $session->id)
@@ -4980,7 +4995,8 @@ return response()->json([
    ->whereNull('retry_of_answer_id')
    ->count();
 
-  return $index <= $answeredCount;
+  return $index <= $answeredCount
+   && $index <= (int) ($session->current_question_index ?? 0);
  }
 
  private function isPreparedInterviewQuestionSequence($questions, InterviewSession $session): bool
@@ -5054,6 +5070,143 @@ return response()->json([
  'source_type' => $question->source_type,
  'ai_provider' => $question->ai_provider,
  ]);
+ }
+
+ private function tryAdaptivePreparedInterviewQuestion(
+  InterviewSession $session,
+  Question $preparedNextQuestion,
+  string $answerText,
+  $questionSequence,
+  int $currentQuestionIndex,
+  int $targetQuestionCount
+ ): ?Question {
+  if ($this->unavailableInterviewAnswerText($answerText)) {
+   return null;
+  }
+
+  $provider = $this->bestEvaluatedInterviewProvider(
+   'question_generation',
+   session('active_interview_provider', AIService::defaultProviderKey())
+  );
+  if ($provider === 'local' || ! AIService::providerIsSupported($provider)) {
+   $provider = AIService::defaultProviderKey();
+  }
+  if (! AIService::providerIsConfigured($provider)) {
+   return null;
+  }
+
+  $history = InterviewAnswer::with('question')
+   ->where('interview_session_id', $session->id)
+   ->whereNull('retry_of_answer_id')
+   ->orderBy('created_at')
+   ->orderBy('id')
+   ->get()
+   ->map(fn (InterviewAnswer $answer): array => [
+    'question' => (string) ($answer->question->question_text ?? ''),
+    'answer' => $this->answerTextForFeedback($answer),
+   ])->all();
+  $requiredQuestionType = $this->selectedQuestionTypeForIndex($session, $currentQuestionIndex + 1);
+  $excludedQuestionTexts = $questionSequence->pluck('question_text')
+   ->map(fn ($text): string => $this->normalizedQuestionText((string) $text))->all();
+  $usedProvider = null;
+
+  try {
+   $candidate = AIService::generateChatReply(
+    $session,
+    $history,
+    $answerText,
+    $provider,
+    $currentQuestionIndex >= $targetQuestionCount - 2,
+    $this->currentLanguageConfig(),
+    [],
+    null,
+    $requiredQuestionType,
+    function (string $reply) use ($session, $answerText, $history, $requiredQuestionType, $excludedQuestionTexts): bool|string {
+     $rejectionGate = null;
+     if (! $this->isReliableInterviewFollowUpText($reply, $session, $answerText, $history, false, true, $rejectionGate)) {
+      return $rejectionGate ?? 'reliability';
+     }
+     if ($requiredQuestionType !== null && ! $this->questionMatchesSelectedType($reply, $requiredQuestionType)) {
+      return 'question_type';
+     }
+     if (in_array($this->normalizedQuestionText($reply), $excludedQuestionTexts, true)) {
+      return 'duplicate';
+     }
+
+     return true;
+    },
+    $usedProvider,
+    45
+   );
+  } catch (\Throwable $error) {
+   Log::warning('Prepared interview adaptive question was unavailable; using its saved role question.', [
+    'session_id' => $session->id,
+    'question_id' => $preparedNextQuestion->id,
+    'error_type' => $error::class,
+   ]);
+
+   return null;
+  }
+
+  $questionText = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $candidate)) ?? '');
+  $usedProvider = AIService::normalizeProviderKey($usedProvider);
+  if ($questionText === '' || ! AIService::providerIsConfigured($usedProvider)) {
+   return null;
+  }
+
+  try {
+   $adaptiveQuestion = DB::transaction(function () use ($session, $preparedNextQuestion, $questionText, $usedProvider): ?Question {
+    $lockedSession = InterviewSession::whereKey($session->id)
+     ->where('user_id', Auth::id())
+     ->where('status', 'in_progress')
+     ->lockForUpdate()
+     ->first();
+    if (! $lockedSession) {
+     return null;
+    }
+    $nextQuestion = Question::whereKey($preparedNextQuestion->id)
+     ->where('interview_session_id', $session->id)
+     ->lockForUpdate()
+     ->first();
+    if (! $nextQuestion
+     || $nextQuestion->source_type !== 'ai_generated'
+     || $nextQuestion->question_text !== $preparedNextQuestion->question_text
+     || InterviewAnswer::where('interview_session_id', $session->id)
+      ->where('question_id', $preparedNextQuestion->id)
+      ->whereNull('retry_of_answer_id')
+      ->exists()) {
+     return null;
+    }
+
+    $nextQuestion->forceFill([
+     'question_text' => $questionText,
+     'source_name' => 'AI-generated answer-based interview question',
+     'source_type' => 'ai_generated',
+     'ai_provider' => $this->evidenceProviderKey($usedProvider),
+    ])->save();
+    $this->saveGeneratedQuestionToAdminBank($nextQuestion->only([
+     'category_id', 'question_text', 'difficulty', 'type', 'status',
+     'expected_guide', 'industry', 'seniority', 'exemplar_answer',
+     'mapped_skills', 'source_name', 'source_url', 'source_type', 'ai_provider',
+    ]));
+
+    return $nextQuestion;
+   }, 3);
+  } catch (\Throwable $error) {
+   Log::warning('Prepared interview adaptive question could not be saved; using its saved role question.', [
+    'session_id' => $session->id,
+    'question_id' => $preparedNextQuestion->id,
+    'error_type' => $error::class,
+   ]);
+
+   return null;
+  }
+
+  if ($adaptiveQuestion) {
+   session(['active_interview_provider' => $usedProvider]);
+  }
+
+  return $adaptiveQuestion;
  }
 
  private function deleteUnansweredFutureQuestions(InterviewSession $session, Question $currentQuestion): void
@@ -5799,13 +5952,14 @@ return response()->json([
  $answerTokens = $this->interviewGroundingTokens($latestAnswer, $position);
  $questionTokens = $this->interviewGroundingTokens($questionClause, $position);
  $overlap = $this->interviewGroundingTokenOverlap($answerTokens, $questionTokens);
- $hasEvidenceProbe = preg_match('/\b(?:specific|example|situation|experience|result|outcome|impact|decision|action|responsib\w*|role|tradeoff|constraint|stakeholder|tool|process|metric|lesson|learn\w*|improv\w*|verif\w*|validat\w*|implement\w*|measur\w*|monitor\w*|diagnos\w*|debug\w*|troubleshoot\w*|logic|mechanism|method|risk|priorit\w*|challenge|handle|apply|evidence|fit|strength|motivat\w*|weakness|ownership|personally|describe|walk|explain|tell|detail|approach|choose|check\w*|consider\w*|happened|difficult|part|interests|skill|prepare|support)\b/i', $questionClause) === 1;
+ $answerWordCount = TranscriptService::wordCount($latestAnswer);
+ $hasEvidenceProbe = preg_match('/\b(?:specific|example|situation|experience|result|outcome|impact|decision|action|responsib\w*|role|tradeoff|constraint|stakeholder|tool|process|metric|lesson|learn\w*|improv\w*|test\w*|verif\w*|validat\w*|implement\w*|measur\w*|monitor\w*|diagnos\w*|debug\w*|troubleshoot\w*|logic|mechanism|method|risk|priorit\w*|challenge|handle|apply|evidence|fit|strength|motivat\w*|weakness|ownership|personally|describe|walk|explain|tell|detail|approach|choose|check\w*|consider\w*|happened|difficult|part|interests|skill|prepare|support)\b/i', $questionClause) === 1;
  $hasEvidenceProbe = $hasEvidenceProbe
  || preg_match('/\b(?:paano|ano|alin|bakit|kailan|saan|ikuwento|ikwento|ilarawan|magbigay|unsa|unsaon|ngano|kanus-a|asa|isaysay|ihulagway)\b/iu', $questionClause) === 1;
 
  if ($requireAnswerAnchor
  && ! $this->unavailableInterviewAnswerText($latestAnswer)
- && TranscriptService::wordCount($latestAnswer) >= 8
+ && ($answerWordCount >= 8 || ($answerWordCount >= 3 && $answerTokens !== []))
  && $overlap === 0) {
  $rejectionGate = 'answer_anchor';
  return false;

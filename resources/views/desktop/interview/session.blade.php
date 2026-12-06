@@ -16,6 +16,12 @@
  ->find(session('active_interview_id'));
  if ($sessionRecord) {
  $num = $sessionRecord->num_questions?? 5;
+  $sessionQuestionSources = \App\Models\Question::where('interview_session_id', $sessionRecord->id)
+  ->orderBy('id')->pluck('source_type');
+  $preparedQuestionCount = max(1, min(30, (int) ($sessionRecord->num_questions ?? 1)));
+  $hasPreparedQuestionSetForUi = $sessionQuestionSources->count() === $preparedQuestionCount + 1
+      && $sessionQuestionSources->first() === 'real_interview_opening'
+      && $sessionQuestionSources->skip(1)->every(fn ($sourceType) => $sourceType === 'ai_generated');
  $answeredQuestionIds = \App\Models\InterviewAnswer::where('interview_session_id', $sessionRecord->id)
  ->whereNull('retry_of_answer_id')->pluck('question_id')->map(fn ($id) => (int) $id)->all();
  $allQuestions = \App\Models\Question::where('interview_session_id', $sessionRecord->id)
@@ -38,6 +44,13 @@
  $cameraDetectionEnabled = (bool) data_get($sessionRecord->accommodation_profile, 'camera_detection', data_get($sessionRecord->accommodation_profile, 'camera_coaching', false));
  $showCameraPanel = false;
  $savedStateForUi = json_decode($sessionRecord->session_state?? '', true);
+  if ($hasPreparedQuestionSetForUi) {
+  $savedStateForUi = is_array($savedStateForUi) ? $savedStateForUi : [];
+  $savedStateForUi['currentQIdx'] = min(
+      max(0, (int) ($sessionRecord->current_question_index ?? 0)),
+      max(0, $questions->count() - 1)
+  );
+  }
  $hasSavedInterviewState = is_array($savedStateForUi) &&!empty($savedStateForUi['has_started']);
  $initialQuestionCounter = $hasSavedInterviewState? 'Resume': 'Ready';
  $questionTimeLimitSeconds = max(0, (int) ($sessionRecord->time_limit?? 0) * 60);
@@ -6453,7 +6466,7 @@ showSessionNotice('The microphone stopped unexpectedly. Your captured audio was 
  thinkingBubble.style.lineHeight = '1.35';
  thinkingBubble.style.alignSelf = 'flex-start';
  thinkingBubble.style.background = 'rgba(255,255,255,0.05)';
- thinkingBubble.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-muted me-2"></i> <em>Saving your answer and loading the next question...</em>';
+ thinkingBubble.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-muted me-2"></i> <em>Saving your answer and preparing the next interview question...</em>';
  chatContainer.appendChild(thinkingBubble);
  
  const formData = new FormData();

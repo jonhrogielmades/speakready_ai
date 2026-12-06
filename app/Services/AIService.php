@@ -823,7 +823,7 @@ class AIService
  Cache::forget(self::questionRerankProviderCooldownKey($provider));
  }
 
- public static function generateChatReply($session, $history, $latestAnswer, $provider = 'openai', $isFinal = false, $targetLanguage = null, array $conversationContext = [], $datasetContext = null,?string $requiredQuestionType = null,?callable $acceptQuestion = null,?string &$usedProvider = null)
+ public static function generateChatReply($session, $history, $latestAnswer, $provider = 'openai', $isFinal = false, $targetLanguage = null, array $conversationContext = [], $datasetContext = null,?string $requiredQuestionType = null,?callable $acceptQuestion = null,?string &$usedProvider = null,?int $deadlineSecondsOverride = null)
  {
  $targetPosition = trim((string) ($session->target_position?? 'General'))?: 'General';
  $liveFeedbackMode = self::normalizedLiveFeedbackMode($session->live_feedback_mode?? 'coaching');
@@ -960,7 +960,7 @@ class AIService
  ];
  // Bound the provider sweep so a failed question does not leave the browser
  // waiting for multiple long provider attempts.
- $deadlineSeconds = max(20, min(90, (int) config('services.interview_follow_up.deadline_seconds', 60)));
+ $deadlineSeconds = max(20, min(90, $deadlineSecondsOverride ?? (int) config('services.interview_follow_up.deadline_seconds', 60)));
  $startedAt = microtime(true);
  $deadlineAt = $startedAt + $deadlineSeconds;
  $reserveSecondsPerProvider = max(2, min(8, (int) floor(
