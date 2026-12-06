@@ -53,7 +53,7 @@ class InterviewPreparedQuestionsTest extends TestCase
                 return $this->providerResponse(json_encode(['questions' => $batch]));
             }
 
-            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.');
+            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.');
         }]);
 
         $this->actingAs($user)
@@ -71,6 +71,8 @@ class InterviewPreparedQuestionsTest extends TestCase
 
         $this->assertCount($count + 1, $sessionQuestions);
         $this->assertSame('real_interview_opening', $sessionQuestions->first()->source_type);
+        $this->assertSame('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.', $sessionQuestions->first()->question_text);
+        $this->assertNull($sessionQuestions->first()->ai_provider);
         $this->assertSame($questions, $sessionQuestions->skip(1)->pluck('question_text')->all());
         $this->assertCount($count, $bank);
         $this->assertSame($questions, $bank->pluck('question_text')->all());
@@ -118,7 +120,7 @@ class InterviewPreparedQuestionsTest extends TestCase
                 return $this->providerResponse(json_encode(['questions' => $batch]));
             }
 
-            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.');
+            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.');
         }]);
 
         $this->actingAs($user)
@@ -138,6 +140,8 @@ class InterviewPreparedQuestionsTest extends TestCase
 
         $this->assertCount(11, $sessionQuestions);
         $this->assertSame('real_interview_opening', $opening->source_type);
+        $this->assertSame('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.', $opening->question_text);
+        $this->assertNull($opening->ai_provider);
         $this->assertSame($questions, $prepared->pluck('question_text')->all());
         $this->assertSame($questions, $bank->pluck('question_text')->all());
         $this->assertTrue($prepared->every(fn (Question $question): bool => $question->type === 'Technical'
@@ -215,7 +219,7 @@ class InterviewPreparedQuestionsTest extends TestCase
                 return $this->providerResponse(json_encode(['questions' => $questions]));
             }
 
-            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.');
+            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.');
         }]);
 
         $this->actingAs($user)
@@ -281,7 +285,7 @@ class InterviewPreparedQuestionsTest extends TestCase
                 ]]));
             }
 
-            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.');
+            return $this->providerResponse('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.');
         }]);
 
         $this->actingAs($user)

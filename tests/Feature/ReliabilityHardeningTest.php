@@ -517,7 +517,7 @@ class ReliabilityHardeningTest extends TestCase
  'api_endpoint' => 'https://api.openai.com/v1',
  'is_primary' => true,
  ]);
- $generatedOpening = "Hi, nice to meet you. I will be your AI interviewer for the Backend Developer interview. No need to be perfect; answer naturally. Tell me about yourself.";
+ $generatedOpening = "Hi, nice to meet you. I will be your AI interviewer for the Backend Developer interview. Tell me about yourself.";
  $generatedQuestions = array_map(
   fn (int $index): string => "For the Backend Developer role, how would you diagnose API failure scenario {$index}?",
   range(1, 5)
@@ -555,7 +555,7 @@ class ReliabilityHardeningTest extends TestCase
  $this->assertSame($generatedOpening, $openingQuestion->question_text);
  $this->assertStringNotContainsString('questions', strtolower($openingQuestion->question_text));
  $this->assertStringNotContainsString('karyl', strtolower($openingQuestion->question_text));
- $this->assertSame('openai', $openingQuestion->ai_provider);
+ $this->assertNull($openingQuestion->ai_provider);
  $this->assertSame('real_interview_opening', $openingQuestion->source_type);
  $practiceQuestions = $startQuestions->where('source_type', 'ai_generated');
  $this->assertCount(5, $practiceQuestions);
@@ -1073,8 +1073,7 @@ class ReliabilityHardeningTest extends TestCase
  ->assertDontSee('openingHasPlayed', false)
  ->assertDontSee('pluralizeQuestionCount', false)
  ->assertDontSee('We have ${pluralizeQuestionCount()} today.', false)
- ->assertDontSee('firstQuestionIntroText', false)
- ->assertDontSee('Here is your first question.', false)
+ ->assertSee('Here’s your first question.', false)
  ->assertDontSee('first_question_intro', false)
  ->assertSee('startInterviewSession({ requestBrowserFullscreen: false });', false)
  ->assertSee('finishTransitionOverlay', false)

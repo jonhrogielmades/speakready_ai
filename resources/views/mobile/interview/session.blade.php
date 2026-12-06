@@ -5204,6 +5204,11 @@ return fallbackText;
  currentQIdx = idx;
  const q = questions[idx];
  if (!q) return;
+ const introduceFirstScoredQuestion = options.introduceFirstScoredQuestion === true
+ && !isOpeningQuestion(q) && questionDisplayNumber(idx) === 1;
+ const questionText = introduceFirstScoredQuestion && !/^here(?:['’]s| is) your first question\b/i.test(q.question_text)
+ ? `Here’s your first question. ${q.question_text}`
+ : q.question_text;
   window.reviewVideoCapture?.refreshForQuestion(q.id);
  resetAiCoachPanel();
  setAnswerInputEnabled(false);
@@ -5217,7 +5222,7 @@ return fallbackText;
  // Append AI question to chat log if it's the first time seeing it
  const questionDisplayKey = String(q.id || idx);
  if (options.append!== false &&!displayedQuestionIds.has(questionDisplayKey)) {
- appendChatMessage('interviewer', q.question_text);
+ appendChatMessage('interviewer', questionText);
  displayedQuestionIds.add(questionDisplayKey);
  }
 
@@ -5233,19 +5238,23 @@ return fallbackText;
  renderVoiceSessionPanel(idx);
  lastTimelineCaptureAt = 0;
  
- setRepeatPrompt(q.question_text, {
+ setRepeatPrompt(questionText, {
  questionId: q.id,
  phase: 'question',
- speechText: q.question_text
+ speechText: questionText
  });
  if (pendingSavedAnswerRetry && String(pendingSavedAnswerRetry.questionId) === String(q.id)) {
- document.getElementById('aiQuestionText').innerText = q.question_text;
+ document.getElementById('aiQuestionText').innerText = questionText;
  stopQuestionTimer();
  showSessionNotice('Your answer is saved. Load the next question when you are ready.', 'warning');
  updateSendAnswerButtonState();
  return;
  }
- await speakQuestion(q.question_text, { startTimerAfterSpeech: true, questionId: q.id });
+ await speakQuestion(questionText, {
+ startTimerAfterSpeech: true,
+ questionId: q.id,
+ speechText: introduceFirstScoredQuestion? questionText: ''
+ });
  if (interviewTerminated || interviewEnding || loadToken!== questionLoadToken) return;
  setAnswerInputEnabled(true);
  startQuestionTimer();
@@ -6136,6 +6145,7 @@ return fallbackText;
  return;
  }
 
+ const answeredOpeningQuestion = isOpeningQuestion(questions[currentQIdx]);
  currentQIdx = placeNextQuestion({
  id: data.next_question_id,
  question_text: data.next_question_text,
@@ -6143,7 +6153,7 @@ return fallbackText;
  });
  isSubmittingAnswer = false;
  updateSendAnswerButtonState();
- await loadQuestion(currentQIdx);
+ await loadQuestion(currentQIdx, { introduceFirstScoredQuestion: answeredOpeningQuestion });
  } catch (error) {
  isSubmittingAnswer = false;
  updateSendAnswerButtonState();
@@ -6346,7 +6356,7 @@ return fallbackText;
  currentQIdx = nextQuestionIndex;
  isSubmittingAnswer = false;
  updateSendAnswerButtonState();
- await loadQuestion(currentQIdx);
+ await loadQuestion(currentQIdx, { introduceFirstScoredQuestion: answeredOpeningQuestion });
   if (reviewVideoSaved === false) showSessionNotice('Your answer was saved, but its optional review video did not upload. You can upload it from Peer and instructor review.', 'warning');
  } catch(err) {
  const tb = document.getElementById('thinkingBubble');

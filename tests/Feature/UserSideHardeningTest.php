@@ -1961,7 +1961,12 @@ class UserSideHardeningTest extends TestCase
 
  $this->assertCount(5, $sourceTypes);
  $this->assertTrue($sourceTypes->every(fn (string $sourceType): bool => $sourceType === 'ai_generated'));
- $this->assertTrue(Question::where('interview_session_id', $session->id)->get()
+ $this->assertSame(
+   'Hi, nice to meet you. I will be your AI interviewer for the Administrative Assistant / LGU Staff interview. Tell me about yourself.',
+   Question::where('interview_session_id', $session->id)->where('source_type', 'real_interview_opening')->value('question_text')
+ );
+ $this->assertTrue(Question::where('interview_session_id', $session->id)
+  ->where('source_type', '!=', 'real_interview_opening')->get()
  ->every(fn (Question $question): bool => $question->ai_provider === 'openai'));
  }
 
@@ -1989,12 +1994,10 @@ class UserSideHardeningTest extends TestCase
  'source_type' => 'real_interview_opening',
  ]);
  $this->assertSame(5, Question::where('interview_session_id', $session->id)->where('type', 'Technical')->count());
- $this->assertTrue(
- Question::where('interview_session_id', $session->id)
- ->where('source_type', 'real_interview_opening')
- ->pluck('question_text')
- ->every(fn (string $questionText) => str_contains($questionText, 'No need to be perfect')
- && str_contains($questionText, 'Tell me about yourself'))
+ $this->assertSame(
+   'Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.',
+   Question::where('interview_session_id', $session->id)
+   ->where('source_type', 'real_interview_opening')->value('question_text')
  );
  $this->assertTrue(
  Question::where('interview_session_id', $session->id)->get()
@@ -5314,7 +5317,7 @@ class UserSideHardeningTest extends TestCase
    $position = $match[1] ?? 'Developer';
 
    return Http::response(['choices' => [['message' => [
-    'content' => "Hi, nice to meet you. I will be your AI interviewer for the {$position} interview. No need to be perfect; answer naturally. Tell me about yourself.",
+    'content' => "Hi, nice to meet you. I will be your AI interviewer for the {$position} interview. Tell me about yourself.",
    ]]]]);
   }]);
  }

@@ -325,35 +325,23 @@ class InterviewController extends Controller
  ];
 
  $requestedProvider = AIService::normalizeProviderKey($validated['ai_provider']?? null);
- $openingProvider = AIService::defaultProviderKey($requestedProvider);
- if ($openingProvider === 'local') {
-  $openingProvider = AIService::defaultProviderKey();
+ $questionProvider = AIService::defaultProviderKey($requestedProvider);
+ if ($questionProvider === 'local') {
+  $questionProvider = AIService::defaultProviderKey();
  }
- if (! AIService::providerIsConfigured($openingProvider)) {
+ if (! AIService::providerIsConfigured($questionProvider)) {
   return back()->withErrors(['ai_provider' => 'A configured AI provider is required to start an interview.'])->withInput();
  }
  $openingSession = new InterviewSession($sessionAttributes);
  $openingSession->setRelation('category', $category);
  $questionPreparationDeadlineAt = microtime(true) + 220;
  $questionDataset = $this->datasetForSession($openingSession);
- try {
-  $openingIntro = AIService::generateInterviewOpeningIntro(
-   $openingSession,
-   $openingProvider,
-   $this->currentLanguageConfig()
-  );
- } catch (InterviewFollowUpProviderFailureException $error) {
-  return back()->withErrors(['ai_provider' => $error->getMessage()])->withInput();
- }
- $openingIntroProvider = AIService::normalizeProviderKey($openingIntro['provider']?? null);
- $openingIntroText = trim((string) ($openingIntro['text']?? ''));
- if ($openingIntroText === '' || ! AIService::providerIsConfigured($openingIntroProvider)) {
-  return back()->withErrors(['ai_provider' => 'The AI interviewer could not prepare the interview opening. Please try again.'])->withInput();
- }
+ $spokenPosition = trim(preg_replace('/\s+/u', ' ', $position)?? $position);
+ $openingIntroText = "Hi, nice to meet you. I will be your AI interviewer for the {$spokenPosition} interview. Tell me about yourself.";
 
  $preparedQuestions = $this->prepareInterviewQuestionSet(
   $openingSession,
-  $openingProvider,
+  $questionProvider,
   $questionDataset,
   $openingIntroText,
   $questionPreparationDeadlineAt
@@ -365,7 +353,7 @@ class InterviewController extends Controller
  }
 
  try {
-  $session = DB::transaction(function () use ($sessionAttributes, $category, $openingIntroText, $openingIntroProvider, $validated, $preparedQuestions, $questionTypes) {
+  $session = DB::transaction(function () use ($sessionAttributes, $category, $openingIntroText, $validated, $preparedQuestions, $questionTypes) {
    $session = InterviewSession::create($sessionAttributes);
    $openingQuestion = $this->createInterviewQuestion(
     $session,
@@ -378,10 +366,10 @@ class InterviewController extends Controller
      'question_type' => 'Personal',
      'expected_guide' => 'Give a concise overview of who you are, your relevant background or experience, and how it connects to the role or opportunity. Share only interview-appropriate personal details.',
      'mapped_skills' => ['self_introduction', 'communication_clarity', 'professional_presence'],
-     'source_name' => 'AI-generated interview opening',
+     'source_name' => 'SpeakReady interview opening',
      'source_url' => null,
      'source_type' => 'real_interview_opening',
-     'ai_provider' => $openingIntroProvider,
+     'ai_provider' => null,
     ]
    );
    if (! $openingQuestion) {

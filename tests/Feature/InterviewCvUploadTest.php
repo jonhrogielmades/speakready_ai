@@ -40,7 +40,7 @@ class InterviewCvUploadTest extends TestCase
                     'How would you diagnose a failing PHP endpoint in an inventory API as a Developer?',
                     'How would you test data validation and error handling in a Developer inventory API?',
                 ]])
-                : 'Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.';
+                : 'Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.';
 
             return Http::response(['choices' => [['finish_reason' => 'stop', 'message' => ['content' => $content]]]], 200);
         }]);

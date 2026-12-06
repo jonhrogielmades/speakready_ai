@@ -146,7 +146,7 @@ class InterviewAvatarSelectionTest extends TestCase
             ->assertSee('<option value="role_specialist" selected>Role Specialist</option>', false);
     }
 
-    public function test_each_interviewer_selection_is_sent_to_the_provider_for_the_opening(): void
+    public function test_each_interviewer_selection_uses_the_same_fixed_role_opening(): void
     {
         $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
         $category = $this->category();
@@ -187,11 +187,12 @@ class InterviewAvatarSelectionTest extends TestCase
                 ->firstOrFail();
 
             $this->assertSame($avatar, $session->interviewer_avatar);
-            $this->assertStringContainsString(InterviewerAvatar::label($avatar), $openingPrompts[array_key_last($openingPrompts)]);
-            $this->assertStringContainsString('Tell me about yourself', $opening->question_text);
-            $this->assertSame('openai', $opening->ai_provider);
+            $this->assertSame('Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.', $opening->question_text);
+            $this->assertNull($opening->ai_provider);
             $this->assertSame(5, Question::where('interview_session_id', $session->id)->where('source_type', 'ai_generated')->count());
         }
+
+        $this->assertSame([], $openingPrompts);
     }
 
     public function test_start_requires_an_explicit_valid_interviewer_selection(): void

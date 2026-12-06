@@ -1025,7 +1025,7 @@ class AdminAiProviderEvaluationTest extends TestCase
  $cohere = $this->configuredProvider('Cohere', false);
  $this->rankedEvaluationRun($openAi, $groq, $cohere);
 
- $generatedOpening = "Hi, nice to meet you. I will be your AI interviewer for the Developer interview. No need to be perfect; answer naturally. Tell me about yourself.";
+ $generatedOpening = "Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.";
  $generatedQuestions = array_map(
   fn (int $index): string => "For the Developer role, how would you investigate software defect scenario {$index}?",
   range(1, 5)
@@ -1065,7 +1065,7 @@ class AdminAiProviderEvaluationTest extends TestCase
  $this->assertSame('Personal', $questions->first()->type);
  $this->assertSame($generatedOpening, $questions->first()->question_text);
  $this->assertStringNotContainsString('karyl', strtolower($questions->first()->question_text));
- $this->assertSame('openai', $questions->first()->ai_provider);
+ $this->assertNull($questions->first()->ai_provider);
  $practiceQuestions = $questions->skip(1);
  $this->assertEqualsCanonicalizing($generatedQuestions, $practiceQuestions->pluck('question_text')->all());
  $this->assertTrue($practiceQuestions->every(fn (Question $question): bool => $question->source_type === 'ai_generated' && $question->ai_provider === 'openai'));
