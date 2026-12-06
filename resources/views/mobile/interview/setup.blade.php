@@ -123,10 +123,7 @@
  <h4 class="setup-hero-title text-gradient-primary">
  Interview Setup
  </h4>
-  <p class="setup-hero-subtitle">A structured digital mock interview with audio feedback. Review answer quality and measured speaking delivery as practice signals.</p>
-  @if(\Illuminate\Support\Facades\Route::has('cohort.index'))
-  <a href="{{ route('cohort.index') }}" class="small">Graduating-student study: track your pre-test and post-test</a>
-  @endif
+  <p class="setup-hero-subtitle">Practice a role-focused mock interview with local HR screening, role-fit, and communication expectations.</p>
  </div>
  </div>
  <svg class="setup-hero-art" viewBox="0 0 220 150" aria-hidden="true" role="img">
