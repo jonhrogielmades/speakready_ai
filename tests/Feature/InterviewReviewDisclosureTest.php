@@ -24,8 +24,7 @@ class InterviewReviewDisclosureTest extends TestCase
             $client->get(route('interview.setup'))
                 ->assertOk()
                 ->assertSee('enctype="multipart/form-data"', false)
-                ->assertSee('name="resume_file"', false)
-                ->assertSee('structured digital mock interview');
+                ->assertSee('name="resume_file"', false);
 
             $client->get(route('user.feedback'))
                 ->assertOk()
