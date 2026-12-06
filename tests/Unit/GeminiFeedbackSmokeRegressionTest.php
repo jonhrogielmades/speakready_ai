@@ -184,4 +184,42 @@ class GeminiFeedbackSmokeRegressionTest extends TestCase
             (string) data_get($requests[1]->data(), 'contents.0.parts.0.text', '')
         );
     }
+
+    public function test_latest_gemini_initial_summary_accepts_exact_quote_and_question_framing(): void
+    {
+        $summary = $this->correctedGeminiSummary();
+        $summary['strengths'] = 'The candidate directly addressed the customer support question by stating, "I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team." This excerpt fits the interview question about a difficult customer because it details the initial actions taken.';
+        $summary['overall_feedback'] = 'This single saved response provides direct insight into how the candidate handled a difficult customer service scenario. The candidate explicitly stated that they listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team. Furthermore, the response noted that the customer received the item the next day and thanked us for the update. Because the session contains only a single saved answer, there is a clear evidence limit regarding broader customer support capabilities. In future responses, the candidate should continue to provide specific actions while ensuring complete operational details are included. Therefore, a practical next focus is practicing responses that cover additional support interactions to build a more comprehensive profile.';
+
+        $this->assertTrue(AIService::visibleSessionFeedbackIsProviderUsable($summary, $this->savedAnswers(), true));
+
+        $summary['overall_feedback'] .= ' The candidate explicitly stated that they earned a promotion.';
+        $this->assertFalse(AIService::visibleSessionFeedbackIsProviderUsable($summary, $this->savedAnswers(), true));
+    }
+
+    public function test_latest_gemini_corrected_overall_feedback_accepts_stated_facts_and_follow_up_limit(): void
+    {
+        $summary = $this->correctedGeminiSummary();
+        $summary['overall_feedback'] = 'The response addresses the question regarding a difficult customer by describing specific steps taken during the interaction. The candidate states that "I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team." It remains to be seen whether any follow-up occurred. The saved answer notes that the customer received the item the next day. Furthermore, the customer thanked us for the update. Future practice might incorporate additional details regarding the communication process.';
+
+        $this->assertTrue(AIService::visibleSessionFeedbackIsProviderUsable($summary, $this->savedAnswers(), true));
+
+        $summary['overall_feedback'] .= ' The candidate earned a promotion from this customer interaction.';
+        $this->assertFalse(AIService::visibleSessionFeedbackIsProviderUsable($summary, $this->savedAnswers(), true));
+    }
+
+    public function test_gemini_weakness_separates_saved_answer_evidence_limit_from_stated_coordination(): void
+    {
+        $summary = $this->correctedGeminiSummary();
+        $summary['weaknesses'] = 'While the candidate noted that they coordinated with our delivery team, the saved answer did not state the specific communication details used during that coordination. This represents a minor evidence limit regarding internal processes.';
+
+        $this->assertTrue(AIService::visibleSessionFeedbackIsProviderUsable($summary, $this->savedAnswers(), true));
+
+        $validator = new \ReflectionMethod(AIService::class, 'sessionFeedbackHasUnsupportedSpecificClaims');
+        $this->assertTrue($validator->invoke(
+            null,
+            'While the candidate noted that they coordinated with our delivery team, the saved answer did not state what else occurred, and the candidate earned a promotion.',
+            $this->savedAnswers()
+        ));
+    }
 }

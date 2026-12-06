@@ -89,6 +89,115 @@ class CohereFeedbackRepairRegressionTest extends TestCase
         $this->assertFalse($method->invoke(null, $claim, $answer));
     }
 
+    public function test_cohere_repairs_provider_feedback_when_rejected_coaching_masks_a_missing_impact(): void
+    {
+        foreach ([
+            'COHERE_API_KEY' => 'cohere_test_token',
+            'COHERE_API_URL' => 'https://api.cohere.com',
+            'COHERE_MODEL' => 'command-a-plus-05-2026',
+            'AI_LIVE_TESTS' => 'false',
+        ] as $key => $value) {
+            $this->setEnvValue($key, $value);
+        }
+
+        $answer = [
+            'id' => 1,
+            'question' => 'Tell me about a time you handled a difficult customer.',
+            'question_type' => 'behavioral',
+            'answer' => 'I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team. The customer received the item the next day and thanked us for the update.',
+            'is_skipped' => false,
+            'expected_guide' => 'Explain the situation, your action, and result.',
+            'mapped_skills' => ['customer service', 'communication'],
+        ];
+        $unsupportedFeedback = 'I listened to an upset customer ("I listened to an upset customer"). This helped the customer feel heard and understood. To further improve, you could provide more specific details about the customer\'s issue and how you addressed it.';
+        $groundedFeedback = 'You directly answered the difficult-customer question with "I listened to an upset customer". The saved order-status check helps the interviewer understand your response to the delivery delay. In your next answer, explain what the order-status check showed, if you know it.';
+        $coaching = [
+            'keep' => 'Keep the detail about listening to an upset customer.',
+            'improve' => 'Explain what the order-status check showed, if you know it.',
+            'impact' => 'The customer was satisfied with the resolution.',
+            'next_try' => 'In your next answer, explain what the order-status check showed, if you know it.',
+            'next_attempt_steps' => [
+                'Describe the delivery delay briefly.',
+                'Explain what the order-status check showed, if you know it.',
+            ],
+            'success_check' => 'If you know it, confirm the customer\'s satisfaction and ensure the issue is completely resolved.',
+        ];
+        $rejected = ['per_question_feedback' => [[
+            'id' => 1,
+            'score' => 88,
+            'clarity_score' => 88,
+            'relevance_score' => 90,
+            'grammar_score' => 88,
+            'professionalism_score' => 88,
+            'star_applicable' => true,
+            'star_method_score' => 100,
+            'evidence_quotes' => ['I listened to an upset customer'],
+            'question_focus' => $answer['question'],
+            'answer_alignment' => 'directly_addressed',
+            'missing_criteria' => [],
+            'insufficient_data' => false,
+            'confidence_level' => 'medium',
+            'ai_feedback' => $unsupportedFeedback,
+            'better_sample_answer' => 'I listened to an upset customer, apologized for the delay, checked the order status, and coordinated with our delivery team. The customer received the item the next day and thanked us for the update.',
+            'follow_up_question' => 'What specific steps did you take to coordinate with the delivery team?',
+            'coaching' => $coaching,
+        ]]];
+        $validation = new \ReflectionMethod(AIService::class, 'feedbackResponseValidationErrors');
+        $errors = $validation->invoke(null, $rejected, [$answer], false, true, false);
+        $this->assertContains('Feedback ID 1 ai_feedback lacks a supported interviewer-impact explanation.', $errors);
+        $this->assertContains('Feedback ID 1 contains unsupported employer, tool, or outcome claims.', $errors);
+
+        $calls = 0;
+        Http::fake(function () use (&$calls, $rejected, $unsupportedFeedback, $groundedFeedback, $coaching) {
+            $calls++;
+            $payload = match (true) {
+                $calls === 1 => $rejected,
+                $calls <= 3 => ['ai_feedback' => $unsupportedFeedback, 'coaching' => $coaching],
+                default => ['ai_feedback' => $groundedFeedback],
+            };
+
+            return Http::response([
+                'finish_reason' => 'COMPLETE',
+                'message' => ['content' => [[
+                    'type' => 'text',
+                    'text' => json_encode($payload),
+                ]]],
+            ]);
+        });
+
+        $feedback = AIService::generateFeedback(
+            ['target_position' => 'Customer Service Representative', 'difficulty' => 'Medium'],
+            [$answer],
+            'cohere',
+            true,
+            false,
+            [
+                'module' => 'feedback_smoke',
+                'require_provider_narratives' => true,
+                'answer_only_completion' => true,
+                'allow_provider_completion' => false,
+                'max_attempts' => 2,
+                'http_attempts' => 1,
+                'timeout_seconds' => 5,
+                'deadline_seconds' => 30,
+                'retry_delay_ms' => 0,
+            ]
+        );
+
+        $this->assertSame('cohere', $feedback['_provider_key']);
+        $this->assertSame($groundedFeedback, data_get($feedback, 'per_question_feedback.0.ai_feedback'));
+        $this->assertSame('ai_provider', data_get($feedback, 'per_question_feedback.0.answer_review_source'));
+        $this->assertSame('ai_provider', data_get($feedback, 'per_question_feedback.0.better_sample_answer_source'));
+        $this->assertSame(['provider_coaching'], data_get($feedback, 'per_question_feedback.0.provider_optional_narratives_suppressed'));
+        $this->assertSame([], data_get($feedback, 'per_question_feedback.0.provider_coaching'));
+        $this->assertSame('verified', data_get($feedback, 'per_question_feedback.0.feedback_quality.status'));
+        $this->assertSame(100, data_get($feedback, 'per_question_feedback.0.feedback_quality.completeness_percent'));
+        $requests = collect(Http::recorded())->map(fn (array $entry) => $entry[0]->data())->values();
+        $this->assertCount(4, $requests);
+        $this->assertSame(['ai_feedback'], data_get($requests[3], 'response_format.schema.required'));
+        $this->assertStringContainsString('how one stated action or result affects what the interviewer can understand', data_get($requests[3], 'messages.1.content'));
+    }
+
     public function test_cohere_answer_repair_request_uses_the_saved_answer_and_requests_all_coaching_fields(): void
     {
         foreach ([
