@@ -31,7 +31,8 @@ class InterviewCvUploadTest extends TestCase
         ]);
 
         $prompts = [];
-        Http::fake(['api.openai.com/*' => function ($request) use (&$prompts) {
+        $answerBasedQuestion = 'How did you test the inventory API endpoints in PHP for your capstone project as a Developer?';
+        Http::fake(['api.openai.com/*' => function ($request) use (&$prompts, $answerBasedQuestion) {
             $prompt = (string) data_get($request->data(), 'messages.1.content', '');
             $prompts[] = $prompt;
             $content = preg_match('/Generate\s+3\s+mock interview questions/i', $prompt)
@@ -40,7 +41,7 @@ class InterviewCvUploadTest extends TestCase
                     'How would you diagnose a failing PHP endpoint in an inventory API as a Developer?',
                     'How would you test data validation and error handling in a Developer inventory API?',
                 ]])
-                : 'Hi, nice to meet you. I will be your AI interviewer for the Developer interview. Tell me about yourself.';
+                : $answerBasedQuestion;
 
             return Http::response(['choices' => [['finish_reason' => 'stop', 'message' => ['content' => $content]]]], 200);
         }]);
@@ -75,8 +76,13 @@ class InterviewCvUploadTest extends TestCase
                 'answer_text' => 'I built an inventory API in PHP for my capstone project and tested its endpoints.',
             ])
             ->assertOk()
-            ->assertJsonPath('source_type', 'ai_generated');
-        $this->assertSame($providerRequestsBeforeAnswer, count($prompts));
+            ->assertJsonPath('source_type', 'ai_generated')
+            ->assertJsonPath('next_question_text', $answerBasedQuestion);
+        $this->assertGreaterThan($providerRequestsBeforeAnswer, count($prompts));
+
+        $answerBasedPrompt = $prompts[$providerRequestsBeforeAnswer];
+        $this->assertStringContainsString('Bachelor of Science in Computer Science', $answerBasedPrompt);
+        $this->assertStringContainsString('inventory API in PHP for my capstone project', $answerBasedPrompt);
 
         $questionGenerationPrompt = collect($prompts)->first(fn (string $prompt): bool => str_contains($prompt, 'mock interview questions'));
         $this->assertIsString($questionGenerationPrompt);
