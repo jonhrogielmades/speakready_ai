@@ -77,7 +77,6 @@
  : ($possibleAnswerNeedsMoreDetail || (bool) ($localPreview['is_too_short'] ?? false)
  ? 'There is not enough answer detail to create a grounded possible answer.'
  : 'A possible answer is not available for this question yet.')));
- $answerTabKey = 'answer-review-'.((int) ($answer->id ?? 0)).'-'.$index;
 @endphp
 
 <div class="review-answer-simple review-answer-minimal">
@@ -104,31 +103,21 @@
  </section>
  </div>
  @if(! $reviewEndedEarly)
- <div class="review-answer-tabs" data-answer-review-tabs>
- <div class="review-answer-tab-list" role="group" aria-label="Answer review sections">
- <button type="button" class="review-answer-tab" id="{{ $answerTabKey }}-feedback-tab" aria-expanded="false" aria-controls="{{ $answerTabKey }}-feedback-panel" data-review-tab="feedback" title="Show feedback">
- <i class="fa-solid fa-comment-dots" aria-hidden="true"></i>
- <span>Feedback</span>
- </button>
- <button type="button" class="review-answer-tab" id="{{ $answerTabKey }}-possible-tab" aria-expanded="false" aria-controls="{{ $answerTabKey }}-possible-panel" data-review-tab="possible" title="Show a possible answer">
- <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
- <span>Possible Answer</span>
- </button>
- </div>
- <div class="review-answer-tab-panels">
- <section class="review-answer-section review-answer-tab-panel" id="{{ $answerTabKey }}-feedback-panel" role="region" aria-labelledby="{{ $answerTabKey }}-feedback-tab" data-review-panel="feedback" hidden>
+ <div class="review-answer-details">
+ <section class="review-answer-section review-answer-feedback-section">
+ <h3 class="review-answer-section-title"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i>Feedback</h3>
  @if($usingLocalPreview && $localFeedback !== '')
  <small>Local feedback preview</small>
  @endif
  <p @if(!$feedbackReady && $localFeedback === '') role="status" @endif>{{ $feedbackText }}</p>
  </section>
- <section class="review-answer-section review-answer-tab-panel review-answer-possible-section" id="{{ $answerTabKey }}-possible-panel" role="region" aria-labelledby="{{ $answerTabKey }}-possible-tab" data-review-panel="possible" hidden>
+ <section class="review-answer-section review-answer-possible-section">
+ <h3 class="review-answer-section-title"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Possible Answer</h3>
  @if($usingLocalPreview && $localPossibleAnswer !== '')
  <small>Preliminary local possible answer</small>
  @endif
  <p @if(!$possibleAnswerReady && $localPossibleAnswer === '' && !$possibleAnswerNeedsMoreDetail && !$answerWasSkipped) role="status" @endif>{{ $possibleAnswer }}</p>
  </section>
- </div>
  </div>
  @endif
 
@@ -147,76 +136,3 @@
  </section>
  @endif
 </div>
-
-@once
-<script>
-    (function () {
-        function initAnswerReviewTabs() {
-            document.querySelectorAll('[data-answer-review-tabs]').forEach(function (root) {
-                if (root.dataset.answerReviewTabsBound === 'true') {
-                    return;
-                }
-
-                root.dataset.answerReviewTabsBound = 'true';
-
-                const tabs = Array.from(root.querySelectorAll('[data-review-tab]'));
-                const panels = Array.from(root.querySelectorAll('[data-review-panel]'));
-
-                if (!tabs.length || !panels.length) {
-                    return;
-                }
-
-                function activate(key, shouldFocus) {
-                    tabs.forEach(function (tab) {
-                        const isActive = tab.dataset.reviewTab === key;
-                        tab.classList.toggle('is-active', isActive);
-                        tab.setAttribute('aria-expanded', isActive ? 'true' : 'false');
-
-                        if (isActive && shouldFocus) {
-                            tab.focus();
-                        }
-                    });
-
-                    panels.forEach(function (panel) {
-                        const isActive = panel.dataset.reviewPanel === key;
-                        panel.hidden = !isActive;
-                    });
-                }
-
-                tabs.forEach(function (tab, index) {
-                    tab.addEventListener('click', function () {
-                        activate(tab.getAttribute('aria-expanded') === 'true' ? null : tab.dataset.reviewTab, false);
-                    });
-
-                    tab.addEventListener('keydown', function (event) {
-                        let nextIndex = index;
-
-                        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-                            nextIndex = (index + 1) % tabs.length;
-                        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-                            nextIndex = (index - 1 + tabs.length) % tabs.length;
-                        } else if (event.key === 'Home') {
-                            nextIndex = 0;
-                        } else if (event.key === 'End') {
-                            nextIndex = tabs.length - 1;
-                        } else {
-                            return;
-                        }
-
-                        event.preventDefault();
-                        activate(tabs[nextIndex].dataset.reviewTab, true);
-                    });
-                });
-
-                activate(null, false);
-            });
-        }
-
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initAnswerReviewTabs, { once: true });
-        } else {
-            initAnswerReviewTabs();
-        }
-    })();
-</script>
-@endonce

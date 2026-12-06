@@ -53,30 +53,35 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_answer_review_shows_saved_answer_with_two_closed_feedback_buttons(): void
+    public function test_answer_review_shows_saved_answer_feedback_and_possible_answer_without_clicking(): void
     {
         [$user, $session, $answer] = $this->fixture();
         $this->verifyPreparedProviderNarrative($answer);
 
         foreach (['desktop', 'mobile'] as $layout) {
             $html = $this->reviewHtml($user, $session, $layout);
-
-            $this->assertSame(1, substr_count($html, 'data-answer-review-tabs>'));
-            $this->assertSame(1, substr_count($html, 'data-review-tab="feedback"'));
-            $this->assertSame(1, substr_count($html, 'data-review-tab="possible"'));
-            $this->assertSame(0, substr_count($html, 'data-review-tab="answer"'));
+            $this->assertStringNotContainsString('data-answer-review-tabs', $html);
+            $this->assertStringNotContainsString('data-review-tab=', $html);
             $document = new \DOMDocument();
             @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
-            $buttons = (new \DOMXPath($document))->query('//button[contains(concat(" ", normalize-space(@class), " "), " review-answer-tab ")]');
-            $this->assertCount(2, $buttons);
-            foreach ($buttons as $button) {
-                $this->assertSame('false', $button->getAttribute('aria-expanded'));
+            $xpath = new \DOMXPath($document);
+            $cards = $xpath->query('//div[contains(concat(" ", normalize-space(@class), " "), " review-answer-simple ")]');
+            $this->assertNotEmpty($cards);
+            $card = $cards->item(0);
+            $sections = $xpath->query('.//section[contains(concat(" ", normalize-space(@class), " "), " review-answer-section ")]', $card);
+            $this->assertCount(2, $sections);
+            foreach ($sections as $section) {
+                $this->assertFalse($section->hasAttribute('hidden'));
+                $this->assertNotSame('true', $section->getAttribute('aria-hidden'));
+                $this->assertStringNotContainsString('display:none', preg_replace('/\s+/', '', strtolower($section->getAttribute('style'))));
+                $this->assertCount(0, $xpath->query('.//button | .//a | .//*[@role="button"]', $section));
             }
             $this->assertStringContainsString('<span>Your Answer</span>', $html);
             $this->assertStringContainsString(self::ANSWER, $html);
-            $this->assertStringContainsString('data-review-panel="feedback"', $html);
-            $this->assertStringContainsString('data-review-panel="possible"', $html);
-            $this->assertSame(0, substr_count($html, 'data-review-panel="answer"'));
+            $this->assertSame('Feedback', trim($xpath->query('.//h3', $sections->item(0))->item(0)->textContent));
+            $this->assertSame('Possible Answer', trim($xpath->query('.//h3', $sections->item(1))->item(0)->textContent));
+            $this->assertStringContainsString(self::FEEDBACK, $sections->item(0)->textContent);
+            $this->assertStringContainsString(self::POSSIBLE, $sections->item(1)->textContent);
             $this->assertStringNotContainsString('ASK AI COACH', $html);
         }
     }

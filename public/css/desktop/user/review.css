@@ -772,7 +772,7 @@
         align-items: center !important;
         display: grid !important;
         gap: 16px !important;
-        grid-template-columns: minmax(0, 1fr) max-content;
+        grid-template-columns: auto minmax(0, 1fr);
         min-width: 0;
         padding-right: 0 !important;
         width: 100%;
@@ -812,7 +812,7 @@
 
     @media (max-width: 991.98px) {
         .answer-review-header {
-            grid-template-columns: minmax(0, 1fr);
+            grid-template-columns: auto minmax(0, 1fr);
             gap: 10px !important;
         }
 
@@ -1073,7 +1073,7 @@ html body.user-desktop-shell:not(.admin-shell) .answer-review-toggle::after {
 
 html body.user-desktop-shell:not(.admin-shell) .answer-review-header {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) max-content !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
     align-items: center !important;
     gap: 12px !important;
     width: 100% !important;
@@ -1349,7 +1349,10 @@ html body.user-desktop-shell:not(.admin-shell) .retry-panel .btn {
         padding: 10px 12px !important;
     }
 
-    html body.user-desktop-shell:not(.admin-shell) .answer-review-header,
+    html body.user-desktop-shell:not(.admin-shell) .answer-review-header {
+        grid-template-columns: auto minmax(0, 1fr) !important;
+    }
+
     html body.user-desktop-shell:not(.admin-shell) .review-answer-summary-grid,
     html body.user-desktop-shell:not(.admin-shell) .review-answer-example-grid {
         grid-template-columns: minmax(0, 1fr) !important;
