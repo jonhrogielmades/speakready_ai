@@ -893,7 +893,7 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  $this->actingAs($user)
  ->get(route('user.review', $session))
  ->assertOk()
- ->assertSee('Feedback Detailed Review')
+ ->assertSee('Practice Feedback Review')
  ->assertSee('Overall Review')
  ->assertSee('All Answer Review Summary')
  ->assertSee('This overall review is based on the 1 answer review in this session')
