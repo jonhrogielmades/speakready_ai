@@ -1,7 +1,7 @@
 @extends('mobile.layouts.app')
 @section('title', 'Interview Workspace')
 @push('styles')
-<link rel="stylesheet" href="{{ asset('css/mobile/interview/session.css?v=81') }}" data-page-style="interview-session">
+<link rel="stylesheet" href="{{ asset('css/mobile/interview/session.css?v=82') }}" data-page-style="interview-session">
 @endpush
 
 @section('content')
@@ -6651,6 +6651,8 @@ const finishReviewStatusUrl = @json(route('user.review.status', $sessionRecord))
 let finishReviewChecklistTimers = [];
 let finishReviewProgressTimer = null;
 let finishReviewProgressValue = 0;
+let finishReviewProgressTarget = 0;
+let finishReviewProgressWaiters = [];
 let finishReviewRedirectUrl = '';
 let finishReviewRecoveryUrl = '';
 let finishReviewPrefetchPromise = null;
@@ -6665,6 +6667,8 @@ let finishReviewNavigationStarted = false;
 function clearFinishReviewProgressTimer() {
 window.clearInterval(finishReviewProgressTimer);
 finishReviewProgressTimer = null;
+finishReviewProgressTarget = 0;
+finishReviewProgressWaiters.splice(0).forEach(waiter => waiter.resolve(false));
 }
 
 function cancelFinishReviewPrefetch() {
@@ -6727,6 +6731,32 @@ track.setAttribute('aria-valuenow', String(finishReviewProgressValue));
 track.setAttribute('aria-valuetext', finishReviewProgressValue >= 100 ? 'Report ready' : `${finishReviewProgressValue}% of AI review ready`);
 track.classList.toggle('is-waiting', waiting);
 }
+}
+
+function animateFinishReviewProgress(value) {
+const target = Math.max(0, Math.min(99, Math.round(Number(value) || 0)));
+finishReviewProgressTarget = Math.max(finishReviewProgressTarget, target);
+if (finishReviewProgressValue >= target) return Promise.resolve(true);
+
+return new Promise(resolve => {
+finishReviewProgressWaiters.push({ target, resolve });
+if (finishReviewProgressTimer !== null) return;
+
+finishReviewProgressTimer = window.setInterval(() => {
+if (finishReviewProgressTimer === null) return;
+setFinishReviewProgress(finishReviewProgressValue + 1);
+const pending = [];
+finishReviewProgressWaiters.forEach(waiter => {
+if (finishReviewProgressValue >= waiter.target) waiter.resolve(true);
+else pending.push(waiter);
+});
+finishReviewProgressWaiters = pending;
+if (finishReviewProgressValue >= finishReviewProgressTarget) {
+window.clearInterval(finishReviewProgressTimer);
+finishReviewProgressTimer = null;
+}
+}, 30);
+});
 }
 
 function setFinishViewReviewReady(ready, redirectUrl = '') {
@@ -6861,7 +6891,7 @@ if (!response.ok) throw new Error('The AI review status could not be checked.');
 const status = (await parseResponsePayload(response)).data;
 failedChecks = 0;
 const reportedPercent = Number(status.progress_percent);
-if (Number.isFinite(reportedPercent)) setFinishReviewProgress(Math.max(0, Math.min(99, reportedPercent)));
+if (Number.isFinite(reportedPercent)) void animateFinishReviewProgress(reportedPercent);
 if (status.status === 'verified' && status.review_ready === true) return;
 if (status.status === 'failed') {
 const failure = new Error(status.message || 'The AI provider review could not be completed. Please retry.');
@@ -6881,15 +6911,17 @@ throw new Error('The AI review is still processing. Your answers are saved; plea
 }
 
 async function completeFinishReviewLoading(redirectUrl) {
-clearFinishReviewProgressTimer();
 completeFinishReviewChecklist();
-setFinishReviewProgress(Math.max(finishReviewProgressValue, 99));
 const title = document.getElementById('finishTransitionTitle');
 const message = document.getElementById('finishTransitionMessage');
-if (title) title.innerHTML = 'AI Feedback <span>Ready</span>';
 if (message) message.textContent = 'Your interview report is ready. Preparing the AI Feedback Review page...';
-await waitForFinishReviewWarmup(prefetchFinishReviewPage(redirectUrl));
+const [animated] = await Promise.all([
+animateFinishReviewProgress(99),
+waitForFinishReviewWarmup(prefetchFinishReviewPage(redirectUrl))
+]);
+if (!animated) throw new Error('AI feedback loading was interrupted. Please retry.');
 setFinishReviewProgress(100);
+if (title) title.innerHTML = 'AI Feedback <span>Ready</span>';
 if (message) message.textContent = 'Your interview report is ready. Open AI Feedback Review to see scores, coaching notes, and next steps.';
 setFinishViewReviewReady(true, redirectUrl);
 document.getElementById('finishViewReviewButton')?.focus();

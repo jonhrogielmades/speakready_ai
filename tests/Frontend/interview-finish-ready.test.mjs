@@ -47,6 +47,7 @@ function finishHarness(source, replies, { requiresProvider = true, waitMilliseco
         async exitAutoInterviewFullscreen() {}, async exitMobileFullscreen() {},
         startFinishReviewChecklist() {}, setFinishTransitionVisible() {}, resetFinishReviewChecklist() {},
         clearFinishReviewProgressTimer() {},
+        animateFinishReviewProgress(value) { calls.progress.push(Math.min(99, value)); return Promise.resolve(true); },
         setFinishReviewProgress(value) { calls.progress.push(value); },
         setFinishViewReviewReady(ready) { calls.readiness.push(ready); },
         async managedFetch(url, options) {
@@ -116,6 +117,95 @@ for (const layout of ['desktop', 'mobile']) {
         assert.equal(button.disabled, false);
         assert.equal(button.attributes.get('aria-disabled'), 'false');
         assert.equal(context.finishReviewRedirectUrl, '/session/7/review');
+    });
+
+    test(`${layout} counts verified progress up one percent at a time and stops on reset`, async () => {
+        const start = source.indexOf('let finishReviewChecklistTimers = [];');
+        const end = source.indexOf('function finishReviewResponseModeLabel()', start);
+        assert.ok(start >= 0 && end > start);
+
+        const timers = new Map();
+        const shown = [];
+        let nextTimerId = 1;
+        let percentText = '';
+        const percent = {
+            get textContent() { return percentText; },
+            set textContent(value) { percentText = value; shown.push(value); },
+        };
+        const label = { textContent: '' };
+        const button = {
+            hidden: true, disabled: true, attributes: new Map(),
+            setAttribute(name, value) { this.attributes.set(name, value); },
+            classList: { toggle() {}, remove() {} },
+            querySelector() { return label; },
+        };
+        const track = {
+            setAttribute() {}, classList: { toggle() {} },
+        };
+        const nodes = {
+            finishReviewProgressBar: { style: {} },
+            finishReviewProgressPercent: percent,
+            finishViewReviewButton: button,
+            finishTransitionTitle: { innerHTML: '' },
+            finishTransitionMessage: { textContent: '' },
+        };
+        const context = {
+            document: {
+                getElementById(id) { return nodes[id] || null; },
+                querySelector() { return track; },
+                querySelectorAll() { return []; },
+            },
+            window: {
+                setInterval(callback) { const id = nextTimerId++; timers.set(id, callback); return id; },
+                clearInterval(id) { timers.delete(id); },
+            },
+        };
+        const tick = async () => {
+            for (const callback of [...timers.values()]) callback();
+            await Promise.resolve();
+        };
+        const drain = async () => {
+            for (let i = 0; i < 120 && timers.size; i++) await tick();
+            assert.equal(timers.size, 0, 'the interval must stop when it reaches its target');
+        };
+
+        vm.createContext(context);
+        vm.runInContext(source.slice(start, end), context);
+        context.startFinishReviewProgress();
+        const firstShown = shown.length;
+        const firstTarget = context.animateFinishReviewProgress(10);
+        await tick();
+        const secondTarget = context.animateFinishReviewProgress(20);
+        await drain();
+        await Promise.all([firstTarget, secondTarget]);
+        assert.deepEqual(shown.slice(firstShown),
+            Array.from({ length: 20 }, (_, index) => `${index + 1}%`));
+        assert.equal(percent.textContent, '20%');
+
+        context.setFinishViewReviewReady(true, '/session/7/review');
+        assert.equal(button.hidden, true);
+        assert.equal(button.disabled, true);
+
+        const unreadyTarget = context.animateFinishReviewProgress(100);
+        await drain();
+        await unreadyTarget;
+        assert.equal(percent.textContent, '99%', 'progress cannot claim readiness before the provider review is ready');
+        assert.equal(button.hidden, true);
+
+        context.setFinishReviewProgress(100);
+        context.setFinishViewReviewReady(true, '/session/7/review');
+        assert.equal(button.hidden, false);
+        assert.equal(button.disabled, false);
+
+        context.resetFinishReviewLoading();
+        const cancelledTarget = context.animateFinishReviewProgress(40);
+        assert.equal(typeof cancelledTarget.then, 'function');
+        await tick();
+        context.resetFinishReviewLoading();
+        assert.equal(percent.textContent, '0%');
+        assert.equal(timers.size, 0, 'reset must cancel the old animation');
+        assert.equal(await cancelledTarget, false,
+            'reset must settle anyone waiting for the old animation');
     });
 
     test(`${layout} requires server-confirmed question reviews before completing analysis`, async () => {

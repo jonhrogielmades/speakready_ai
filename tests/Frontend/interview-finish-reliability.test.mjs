@@ -37,7 +37,8 @@ for (const relativePath of sessionViews) {
         assert.match(source, /function startFinishReviewProgress\(\)\s*\{[\s\S]*?setFinishReviewProgress\(0\)/);
         assert.doesNotMatch(source, /Math\.min\(90, finishReviewProgressValue \+ step\)/);
         assert.match(source, /if \(percent\) percent\.textContent = `\$\{finishReviewProgressValue\}%`/);
-        assert.match(source, /Math\.min\(99, reportedPercent\)/);
+        assert.match(source, /animateFinishReviewProgress\(reportedPercent\)/);
+        assert.match(source, /function animateFinishReviewProgress\(value\)/);
         assert.match(source, /status\.status === 'verified' && status\.review_ready === true/);
         assert.match(source, /finishReviewProgressValue !== 100/);
         assert.match(source, /classList\.toggle\('is-waiting', waiting\)/);
