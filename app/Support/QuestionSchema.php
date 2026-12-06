@@ -48,6 +48,11 @@ class QuestionSchema
             'source_url',
             'source_type',
             'ai_provider',
+            'target_position',
+            'position_key',
+            'language_code',
+            'reuse_context_key',
+            'is_reusable',
             'created_at',
             'updated_at',
         ]);
@@ -99,6 +104,21 @@ class QuestionSchema
                 if (self::isMissing($missing, 'ai_provider')) {
                     $table->string('ai_provider')->nullable()->index();
                 }
+                if (self::isMissing($missing, 'target_position')) {
+                    $table->string('target_position')->nullable();
+                }
+                if (self::isMissing($missing, 'position_key')) {
+                    $table->string('position_key')->nullable()->index();
+                }
+                if (self::isMissing($missing, 'language_code')) {
+                    $table->string('language_code', 16)->nullable();
+                }
+                if (self::isMissing($missing, 'reuse_context_key')) {
+                    $table->string('reuse_context_key', 64)->nullable();
+                }
+                if (self::isMissing($missing, 'is_reusable')) {
+                    $table->boolean('is_reusable')->default(false);
+                }
                 if (self::isMissing($missing, 'created_at')) {
                     $table->timestamp('created_at')->nullable();
                 }
@@ -131,6 +151,11 @@ class QuestionSchema
                 'source_url',
                 'source_type',
                 'ai_provider',
+                'target_position',
+                'position_key',
+                'language_code',
+                'reuse_context_key',
+                'is_reusable',
                 'created_at',
                 'updated_at',
             ]) === [];
@@ -155,6 +180,11 @@ class QuestionSchema
             $table->text('source_url')->nullable();
             $table->string('source_type')->nullable();
             $table->string('ai_provider')->nullable()->index();
+            $table->string('target_position')->nullable();
+            $table->string('position_key')->nullable()->index();
+            $table->string('language_code', 16)->nullable();
+            $table->string('reuse_context_key', 64)->nullable();
+            $table->boolean('is_reusable')->default(false);
             $table->timestamps();
         });
     }

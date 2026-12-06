@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/** @property bool $is_reusable */
 class Question extends Model
 {
     protected $fillable = [
@@ -23,10 +24,16 @@ class Question extends Model
         'source_url',
         'source_type',
         'ai_provider',
+        'target_position',
+        'position_key',
+        'language_code',
+        'reuse_context_key',
+        'is_reusable',
     ];
 
     protected $casts = [
         'mapped_skills' => 'array',
+        'is_reusable' => 'boolean',
     ];
 
     /** @return BelongsTo<Category, $this> */

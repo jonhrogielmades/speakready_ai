@@ -349,10 +349,12 @@ function filterQuestionBank() {
     const category = document.getElementById('categoryFilterSelect')?.value || 'all';
     const industry = document.getElementById('industryFilterSelect')?.value || 'all';
     const seniority = document.getElementById('seniorityFilterSelect')?.value || 'all';
+    const role = (document.getElementById('roleFilterInput')?.value || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
     document.querySelectorAll('.question-row').forEach(row => {
         const visible = (category === 'all' || row.dataset.categoryId === category)
             && (industry === 'all' || row.dataset.industry === industry)
-            && (seniority === 'all' || row.dataset.seniority === seniority);
+            && (seniority === 'all' || row.dataset.seniority === seniority)
+            && (role === '' || (row.dataset.position || '').toLocaleLowerCase().replace(/\s+/g, ' ').includes(role));
         row.style.display = visible ? '' : 'none';
     });
     toggleBulkDeleteBtn();

@@ -528,11 +528,14 @@ class AdminController extends Controller
  ]);
 
  $skills = $request->mapped_skills? array_map('trim', explode(',', $request->mapped_skills)): null;
+ $difficulty = strcasecmp((string) $question->difficulty, (string) $request->difficulty) === 0
+  ? $question->difficulty
+  : $request->difficulty;
 
- $question->update([
+ $question->fill([
  'category_id' => $request->category_id,
  'question_text' => $request->question_text,
- 'difficulty' => $request->difficulty,
+ 'difficulty' => $difficulty,
  'type' => $request->type,
  'status' => $request->status,
  'expected_guide' => $request->expected_guide,
@@ -540,10 +543,18 @@ class AdminController extends Controller
  'seniority' => $request->seniority ?: 'all',
  'exemplar_answer' => $request->exemplar_answer,
  'mapped_skills' => $skills,
- 'source_name' => $request->source_name,
- 'source_url' => $request->source_url,
+ 'source_name' => $this->nullableTrimmedString($request->source_name),
+ 'source_url' => $this->nullableTrimmedString($request->source_url),
  'source_type' => $request->source_type,
  ]);
+ if ((bool) $question->is_reusable && $question->isDirty([
+  'category_id', 'question_text', 'difficulty', 'type', 'industry', 'seniority',
+  'target_position', 'position_key', 'language_code', 'reuse_context_key', 'source_name', 'source_url',
+  'source_type', 'ai_provider',
+ ])) {
+  $question->is_reusable = false;
+ }
+ $question->save();
 
  return redirect()->back()->with('success', 'Question updated successfully');
  }

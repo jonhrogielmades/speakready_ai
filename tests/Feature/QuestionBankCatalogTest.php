@@ -14,6 +14,68 @@ class QuestionBankCatalogTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_admin_can_identify_reusable_role_questions_and_edits_remove_reuse_eligibility(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true, 'status' => 'active']);
+        $category = Category::create([
+            'title' => 'Job Interview',
+            'description' => 'Practice',
+            'status' => 'active',
+            'type' => 'core',
+        ]);
+        $question = Question::create([
+            'category_id' => $category->id,
+            'question_text' => 'How would you test a Developer API before deployment?',
+            'difficulty' => 'medium',
+            'type' => 'Technical',
+            'status' => 'active',
+            'industry' => 'IT and Digital',
+            'seniority' => 'all',
+            'source_name' => 'AI-generated interview question',
+            'source_type' => 'ai_generated',
+            'ai_provider' => 'openai',
+            'target_position' => 'Developer',
+            'position_key' => 'developer',
+            'language_code' => 'en',
+            'reuse_context_key' => str_repeat('a', 64),
+            'is_reusable' => true,
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.questions'))
+            ->assertOk()
+            ->assertSee('Role: Developer')
+            ->assertSee('Reusable AI')
+            ->assertSee('id="roleFilterInput"', false);
+        $this->actingAs($admin)
+            ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1')
+            ->get(route('admin.questions'))
+            ->assertOk()
+            ->assertSee('Role: Developer')
+            ->assertSee('Reusable AI');
+
+        $payload = [
+            'category_id' => $category->id,
+            'question_text' => $question->question_text,
+            'difficulty' => 'Medium',
+            'type' => 'Technical',
+            'status' => 'inactive',
+            'industry' => 'IT and Digital',
+            'seniority' => 'all',
+            'source_name' => 'AI-generated interview question',
+            'source_type' => 'ai_generated',
+        ];
+        $this->actingAs($admin)->put(route('admin.questions.update', $question), $payload)
+            ->assertRedirect();
+        $this->assertTrue($question->fresh()->is_reusable);
+        $this->assertSame('medium', $question->fresh()->difficulty);
+
+        $payload['question_text'] = 'How would you validate a Developer API before deployment?';
+        $payload['status'] = 'active';
+        $this->actingAs($admin)->put(route('admin.questions.update', $question), $payload)
+            ->assertRedirect();
+        $this->assertFalse($question->fresh()->is_reusable);
+    }
+
     public function test_admin_csv_import_and_export_preserve_catalog_metadata_and_exemplar(): void
     {
         $admin = User::factory()->create(['is_admin' => true, 'status' => 'active']);

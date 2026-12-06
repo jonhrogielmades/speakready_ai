@@ -329,9 +329,6 @@ class InterviewController extends Controller
  if ($questionProvider === 'local') {
   $questionProvider = AIService::defaultProviderKey();
  }
- if (! AIService::providerIsConfigured($questionProvider)) {
-  return back()->withErrors(['ai_provider' => 'A configured AI provider is required to start an interview.'])->withInput();
- }
  $openingSession = new InterviewSession($sessionAttributes);
  $openingSession->setRelation('category', $category);
  $questionPreparationDeadlineAt = microtime(true) + 220;
@@ -378,8 +375,18 @@ class InterviewController extends Controller
 
    foreach ($preparedQuestions as $index => $preparedQuestion) {
     $metadata = $this->aiGeneratedQuestionSourceMetadata($preparedQuestion['provider']);
+    $metadata['target_position'] = trim((string) $session->target_position);
+    $metadata['position_key'] = $this->questionBankPositionKey($session->target_position);
+    $metadata['language_code'] = $this->questionBankLanguageCode();
+    $metadata['reuse_context_key'] = $this->questionBankContextKey($session);
+    $metadata['is_reusable'] = $this->questionBankSourceIsReusable($session);
     if ($preparedQuestion['type'] !== null) {
      $metadata['question_type'] = $preparedQuestion['type'];
+    }
+    foreach (['expected_guide', 'mapped_skills', 'exemplar_answer'] as $field) {
+     if (array_key_exists($field, $preparedQuestion)) {
+      $metadata[$field] = $preparedQuestion[$field];
+     }
     }
     $question = $this->createInterviewQuestion(
      $session,
@@ -389,7 +396,7 @@ class InterviewController extends Controller
      $questionTypes,
      $index + 1,
      $metadata,
-     true
+     ! isset($preparedQuestion['bank_question_id'])
     );
     if (! $question) {
      throw new \RuntimeException('An AI interview question could not be saved.');
@@ -4545,6 +4552,11 @@ return response()->json([
  'source_url' => $sourceMetadata['source_url']?? null,
  'source_type' => $sourceMetadata['source_type']?? null,
  'ai_provider' => $this->evidenceProviderKey($sourceMetadata['ai_provider']?? null),
+ 'target_position' => $sourceMetadata['target_position']?? trim((string) $session->target_position),
+ 'position_key' => $sourceMetadata['position_key']?? $this->questionBankPositionKey($session->target_position),
+ 'language_code' => $sourceMetadata['language_code']?? null,
+ 'reuse_context_key' => $sourceMetadata['reuse_context_key']?? null,
+ 'is_reusable' => (bool) ($sourceMetadata['is_reusable']?? false),
  ];
 
  $sessionQuestion = Question::create(array_merge($questionData, [
@@ -4562,7 +4574,7 @@ return response()->json([
   * Prepare the whole role-based sequence before a session is opened. A short,
   * repeated, or mismatched provider result never becomes a local question.
   *
-  * @return array<int, array{text: string, provider: string, type: ?string}>
+  * @return array<int, array{text: string, provider: string, type: ?string, bank_question_id?: int, expected_guide?: ?string, mapped_skills?: ?array, exemplar_answer?: ?string}>
   */
  private function prepareInterviewQuestionSet(InterviewSession $session, string $requestedProvider, ?array $dataset, string $openingText, float $deadlineAt): array
  {
@@ -4584,8 +4596,65 @@ return response()->json([
   $checkEnglishQuestionType = ($languageConfig['code'] ?? 'en') === 'en';
   $seen = [$this->normalizedQuestionText($openingText) => true];
   $excluded = [$openingText];
+  $bankQuestionCount = 0;
+  if ($this->questionBankSourceIsReusable($session)) {
+   $bankQuestions = Question::query()
+    ->whereNull('interview_session_id')
+    ->where('category_id', $session->category_id)
+    ->where('position_key', $this->questionBankPositionKey($position))
+    ->where('language_code', $this->questionBankLanguageCode($languageConfig))
+    ->where('reuse_context_key', $this->questionBankContextKey($session))
+    ->where('source_type', 'ai_generated')
+    ->where('source_name', 'AI-generated interview question')
+    ->where('status', 'active')
+    ->where('is_reusable', true)
+    ->whereNotNull('ai_provider')
+    ->orderBy('id')
+    ->get();
+
+   foreach ($bankQuestions as $bankQuestion) {
+    $questionText = trim((string) $bankQuestion->question_text);
+    $normalized = $this->normalizedQuestionText($questionText);
+    $type = (string) $bankQuestion->type;
+    $key = $selectedTypes === [] ? 'Mixed' : $type;
+    if ($normalized === '' || isset($seen[$normalized]) || ! isset($groups[$key])
+     || count($groups[$key]['questions']) >= $groups[$key]['needed']
+     || ! AIService::providerIsSupported((string) $bankQuestion->ai_provider)
+     || Str::lower(trim((string) $bankQuestion->difficulty)) !== Str::lower(trim((string) $session->difficulty))
+     || Str::lower(trim((string) $bankQuestion->industry)) !== Str::lower(trim((string) $session->job_category))
+     || Str::lower(trim((string) $bankQuestion->seniority)) !== Str::lower(trim((string) $session->question_seniority))
+     || substr_count($questionText, '?') !== 1
+     || TranscriptService::wordCount($questionText) < 5
+     || TranscriptService::wordCount($questionText) > 75
+     || ! $alignment->isRoleRelevant($questionText, $position, (string) $session->job_description)
+     || ($selectedTypes !== [] && $checkEnglishQuestionType && ! $this->questionMatchesSelectedType($questionText, $type))) {
+     continue;
+    }
+
+    $seen[$normalized] = true;
+    $excluded[] = $questionText;
+    $groups[$key]['questions'][] = [
+     'text' => $questionText,
+     'provider' => (string) $bankQuestion->ai_provider,
+     'type' => $selectedTypes === [] ? $type : $groups[$key]['type'],
+     'bank_question_id' => $bankQuestion->id,
+     'expected_guide' => $bankQuestion->expected_guide,
+     'mapped_skills' => $bankQuestion->mapped_skills,
+     'exemplar_answer' => $bankQuestion->exemplar_answer,
+    ];
+    $bankQuestionCount++;
+   }
+  }
+
+  if ($bankQuestionCount === $count) {
+   return $this->orderedPreparedInterviewQuestions($plan, $groups);
+  }
+
   $batchSize = 10;
   $generate = function (int $requestedCount, array $types, ?callable $validator, bool $fullBatch) use ($session, $requestedProvider, $dataset, $languageConfig, &$excluded, $deadlineAt): ?array {
+   if (! AIService::providerIsConfigured($requestedProvider)) {
+    return null;
+   }
    $providerLimit = $fullBatch ? 4 : 2;
    $remainingBudget = (int) floor($deadlineAt - microtime(true) - 5);
    if ($remainingBudget < $providerLimit * 2) {
@@ -4617,7 +4686,7 @@ return response()->json([
    );
   };
 
-  if (count($groups) > 1) {
+  if (count($groups) > 1 && $bankQuestionCount === 0) {
    $mixedValidator = $checkEnglishQuestionType
     ? function (string $question) use ($groups): bool {
      foreach ($groups as $group) {
@@ -4639,7 +4708,10 @@ return response()->json([
     $provider = AIService::normalizeProviderKey($generation['question_providers'][$generatedIndex] ?? $generation['provider'] ?? null);
     $questionText = trim(preg_replace('/\s+/u', ' ', (string) $generatedText) ?? '');
     $normalized = $this->normalizedQuestionText($questionText);
-    if ($provider === '' || $normalized === '' || isset($seen[$normalized])) {
+    if ($provider === '' || $normalized === '' || isset($seen[$normalized])
+     || substr_count($questionText, '?') !== 1
+     || TranscriptService::wordCount($questionText) < 5
+     || TranscriptService::wordCount($questionText) > 75) {
      continue;
     }
     $excluded[] = $questionText;
@@ -4712,7 +4784,10 @@ return response()->json([
      $provider = AIService::normalizeProviderKey($generation['question_providers'][$generatedIndex] ?? $generation['provider'] ?? null);
      $questionText = trim(preg_replace('/\s+/u', ' ', (string) $generatedText) ?? '');
      $normalized = $this->normalizedQuestionText($questionText);
-     if ($provider === '' || $normalized === '' || isset($seen[$normalized])) {
+     if ($provider === '' || $normalized === '' || isset($seen[$normalized])
+      || substr_count($questionText, '?') !== 1
+      || TranscriptService::wordCount($questionText) < 5
+      || TranscriptService::wordCount($questionText) > 75) {
       continue;
      }
      $excluded[] = $questionText;
@@ -4744,12 +4819,46 @@ return response()->json([
   }
   unset($group);
 
+  return $this->orderedPreparedInterviewQuestions($plan, $groups);
+ }
+
+ /** @return array<int, array<string, mixed>> */
+ private function orderedPreparedInterviewQuestions(array $plan, array $groups): array
+ {
   $ordered = [];
   foreach ($plan as $key) {
    $ordered[] = array_shift($groups[$key]['questions']);
   }
 
   return $ordered;
+ }
+
+ private function questionBankPositionKey(?string $position): string
+ {
+  return Str::lower(trim(preg_replace('/\s+/u', ' ', (string) $position) ?? (string) $position));
+ }
+
+ private function questionBankLanguageCode(?array $languageConfig = null): string
+ {
+  $languageConfig ??= $this->currentLanguageConfig();
+
+  return Str::lower(trim((string) ($languageConfig['code'] ?? 'en')));
+ }
+
+ private function questionBankContextKey(InterviewSession $session): string
+ {
+  return hash('sha256', (string) json_encode([
+   'focus' => Str::lower(trim((string) $session->interview_focus)),
+   'assistance' => Str::lower(trim((string) $session->ai_assistance_level)),
+   'simplified' => (bool) data_get($session->accommodation_profile, 'simplified_questions', false),
+   'personalized' => ! $this->questionBankSourceIsReusable($session),
+  ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+ }
+
+ private function questionBankSourceIsReusable(InterviewSession $session): bool
+ {
+  return trim((string) $session->resume_text) === ''
+   && trim((string) $session->job_description) === '';
  }
 
  private function preloadInitialInterviewQuestion(InterviewSession $session, Category $category, string $requestedProvider = ''): void
@@ -5188,11 +5297,14 @@ return response()->json([
      'source_name' => 'AI-generated answer-based interview question',
      'source_type' => 'ai_generated',
      'ai_provider' => $this->evidenceProviderKey($usedProvider),
+     'is_reusable' => false,
     ])->save();
     $this->saveGeneratedQuestionToAdminBank($nextQuestion->only([
      'category_id', 'question_text', 'difficulty', 'type', 'status',
      'expected_guide', 'industry', 'seniority', 'exemplar_answer',
      'mapped_skills', 'source_name', 'source_url', 'source_type', 'ai_provider',
+     'target_position', 'position_key', 'language_code', 'reuse_context_key',
+     'is_reusable',
     ]));
 
     return $nextQuestion;
@@ -6235,25 +6347,31 @@ return response()->json([
 
  private function saveGeneratedQuestionToAdminBank(array $questionData): void
  {
+ $isReusable = (bool) ($questionData['is_reusable']?? false);
  Question::firstOrCreate(
  [
  'category_id' => $questionData['category_id'],
  'question_text' => $questionData['question_text'],
  'interview_session_id' => null,
- ],
- [
+ 'position_key' => $questionData['position_key']?? null,
  'difficulty' => $questionData['difficulty'],
  'type' => $questionData['type'],
- 'status' => $questionData['status']?? 'active',
- 'expected_guide' => $questionData['expected_guide']?? null,
  'industry' => $questionData['industry']?? null,
  'seniority' => $questionData['seniority']?? null,
+ 'language_code' => $questionData['language_code']?? null,
+ 'reuse_context_key' => $questionData['reuse_context_key']?? null,
+ 'source_name' => $questionData['source_name']?? null,
+ 'source_type' => $questionData['source_type']?? null,
+ ],
+ [
+ 'status' => $questionData['status']?? 'active',
+ 'is_reusable' => $isReusable,
+ 'expected_guide' => $questionData['expected_guide']?? null,
  'exemplar_answer' => $questionData['exemplar_answer']?? null,
  'mapped_skills' => $questionData['mapped_skills']?? null,
- 'source_name' => $questionData['source_name']?? null,
  'source_url' => $questionData['source_url']?? null,
- 'source_type' => $questionData['source_type']?? null,
  'ai_provider' => $questionData['ai_provider']?? null,
+ 'target_position' => $questionData['target_position']?? null,
  ]
  );
  }

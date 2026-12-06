@@ -24,7 +24,7 @@
 
 
     <!-- Category Filter -->
-    <div class="question-table-controls">
+    <div class="question-table-controls" style="flex-wrap:wrap;">
         <div class="category-filter-select">
         <select id="categoryFilterSelect" aria-label="Filter questions by category" onchange="filterCategory(this.value)">
             <option value="all">All Interview Categories ({{ $totalQuestions }} Questions)</option>
@@ -37,6 +37,7 @@
             <option value="all">All industries</option>
             @foreach($industryOptions as $industry)<option value="{{ $industry }}">{{ $industry }}</option>@endforeach
         </select>
+        <input id="roleFilterInput" class="oinp" type="search" aria-label="Filter questions by role or position" placeholder="Search role or position" oninput="filterQuestionBank()" style="min-width:190px;">
         <select id="seniorityFilterSelect" class="oinp" aria-label="Filter questions by seniority" onchange="filterQuestionBank()">
             <option value="all">All seniority levels</option>
             <option value="entry">Entry</option><option value="mid">Mid</option><option value="senior">Senior</option>
@@ -70,12 +71,23 @@
             </thead>
             <tbody>
                 @foreach($questions as $q)
-                <tr class="question-row" data-category-id="{{ $q->category_id }}" data-industry="{{ $q->industry ?: 'General' }}" data-seniority="{{ $q->seniority ?: 'all' }}">
+                @php($reusableForRole = $q->is_reusable && $q->position_key && $q->language_code && $q->reuse_context_key && $q->source_type === 'ai_generated' && $q->source_name === 'AI-generated interview question' && $q->ai_provider)
+                <tr class="question-row" data-category-id="{{ $q->category_id }}" data-industry="{{ $q->industry ?: 'General' }}" data-seniority="{{ $q->seniority ?: 'all' }}" data-position="{{ $q->target_position ?: '' }}">
                     <td style="border-bottom:1px solid var(--bd);padding:12px 8px">
                         <input class="form-check-input question-checkbox" type="checkbox" value="{{ $q->id }}" onchange="toggleBulkDeleteBtn()">
                     </td>
                     <td style="border-bottom:1px solid var(--bd);padding:12px 8px;">
                         <div class="fw-bold question-title" title="{{ $q->question_text }}">{{ $q->question_text }}</div>
+                        @if($q->target_position || $q->source_type === 'ai_generated')
+                            <div class="mt-1 d-flex flex-wrap gap-1">
+                                @if($q->target_position)<span class="badge bg-dark border border-secondary" title="Target role for this question">Role: {{ $q->target_position }}</span>@endif
+                                @if($reusableForRole)
+                                    <span class="badge bg-info text-dark" title="Can be reused for matching interviews when active">Reusable AI</span>
+                                @elseif($q->source_type === 'ai_generated')
+                                    <span class="badge bg-secondary" title="Saved in the bank but not selected for automatic cross-user reuse">Not reused</span>
+                                @endif
+                            </div>
+                        @endif
                         @if($q->mapped_skills)
                             <div class="mt-1">
                                 @foreach($q->mapped_skills as $skill)
@@ -87,8 +99,8 @@
                     <td style="border-bottom:1px solid var(--bd);padding:12px 8px"><span class="question-category" title="{{ $q->category->title ?? 'N/A' }}">{{ $q->category->title ?? 'N/A' }}</span></td>
                     <td style="border-bottom:1px solid var(--bd);padding:12px 8px">
                         <span class="badge bg-secondary mb-1 d-block">{{ $q->type }}</span>
-                        @if($q->difficulty == 'Easy') <span class="badge bg-success d-block">Easy</span>
-                        @elseif($q->difficulty == 'Medium') <span class="badge bg-warning text-dark d-block">Medium</span>
+                        @if(strcasecmp((string) $q->difficulty, 'Easy') === 0) <span class="badge bg-success d-block">Easy</span>
+                        @elseif(strcasecmp((string) $q->difficulty, 'Medium') === 0) <span class="badge bg-warning text-dark d-block">Medium</span>
                         @else <span class="badge d-block" style="background: var(--danger-bg); color: var(--danger-tx);">Hard</span>
                         @endif
                     </td>
@@ -118,6 +130,7 @@
 </div>
 
 @foreach($questions as $q)
+@php($reusableForRole = $q->is_reusable && $q->position_key && $q->language_code && $q->reuse_context_key && $q->source_type === 'ai_generated' && $q->source_name === 'AI-generated interview question' && $q->ai_provider)
 <!-- Edit Question Modal -->
 <div class="modal fade" id="editQuestionModal{{ $q->id }}" tabindex="-1" style="--bs-modal-bg:var(--sf)">
     <div class="modal-dialog modal-lg">
@@ -129,6 +142,9 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" style="filter:invert(1)"></button>
                 </div>
                 <div class="modal-body">
+                    @if($reusableForRole)
+                        <p class="text-muted" style="font-size:.8rem">Changing this question's role matching details will stop it from being reused in other interviews.</p>
+                    @endif
                     <div class="row">
                         <div class="col-md-6">
                             <label class="olbl">Interview Category</label>
@@ -148,9 +164,9 @@
 
                             <label class="olbl">Difficulty</label>
                             <select class="oinp mb-3" name="difficulty" required>
-                                <option value="Easy" {{ $q->difficulty == 'Easy' ? 'selected' : '' }}>Easy</option>
-                                <option value="Medium" {{ $q->difficulty == 'Medium' ? 'selected' : '' }}>Medium</option>
-                                <option value="Hard" {{ $q->difficulty == 'Hard' ? 'selected' : '' }}>Hard</option>
+                                <option value="Easy" {{ strcasecmp((string) $q->difficulty, 'Easy') === 0 ? 'selected' : '' }}>Easy</option>
+                                <option value="Medium" {{ strcasecmp((string) $q->difficulty, 'Medium') === 0 ? 'selected' : '' }}>Medium</option>
+                                <option value="Hard" {{ strcasecmp((string) $q->difficulty, 'Hard') === 0 ? 'selected' : '' }}>Hard</option>
                             </select>
 
                             <label class="olbl">Status</label>
@@ -213,6 +229,9 @@
             <div class="modal-body text-center p-4">
                 <span class="badge bg-primary mb-3">{{ $q->category->title ?? 'General' }}</span>
                 <h3 style="color:var(--tx);font-weight:700;line-height:1.5;margin-bottom:24px;">{{ $q->question_text }}</h3>
+                @if($q->target_position)
+                    <div class="mb-3 text-muted" style="font-size:.85rem">Role: {{ $q->target_position }} · {{ $reusableForRole ? 'Reusable for matching interviews' : 'Not eligible for automatic reuse' }}@if($q->language_code) · {{ strtoupper($q->language_code) }}@endif</div>
+                @endif
 
                 <div class="d-flex justify-content-center gap-3 text-muted" style="font-size:.85rem">
                     <div><i class="fa-solid fa-layer-group me-1"></i> {{ $q->type }}</div>
