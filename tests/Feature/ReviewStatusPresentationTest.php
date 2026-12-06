@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\GenerateInterviewFeedback;
 use App\Models\InterviewSession;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -34,8 +35,19 @@ class ReviewStatusPresentationTest extends TestCase
             $this->actingAs($user)->getJson(route('user.review.status', $session))
                 ->assertOk()
                 ->assertJsonPath('status', 'pending');
-        }
 
-        Queue::assertNothingPushed();
+            if ($savedStatus === null) {
+                Queue::assertNothingPushed();
+                continue;
+            }
+
+            $this->assertSame('pending', $session->fresh()->feedback_status);
+            Queue::assertPushed(GenerateInterviewFeedback::class, fn (GenerateInterviewFeedback $job): bool =>
+                $job->sessionId === $session->id && $job->userId === $user->id);
+            Queue::assertPushed(GenerateInterviewFeedback::class, 1);
+
+            $this->actingAs($user)->get(route('user.review', $session))->assertOk();
+            Queue::assertPushed(GenerateInterviewFeedback::class, 1);
+        }
     }
 }
