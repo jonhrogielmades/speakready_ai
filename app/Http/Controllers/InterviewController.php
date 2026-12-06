@@ -343,8 +343,11 @@ class InterviewController extends Controller
   $questionPreparationDeadlineAt
  );
  if (count($preparedQuestions) !== $requestedQuestionCount) {
+  $providerAvailable = AIService::providerIsConfigured(AIService::defaultProviderKey());
   return back()->withErrors([
-   'ai_provider' => "The AI providers could not prepare all {$requestedQuestionCount} role-specific questions. Please try again.",
+   'ai_provider' => $providerAvailable
+    ? "The AI providers could not prepare all {$requestedQuestionCount} role-specific questions. Please try again."
+    : 'No AI provider is configured to generate the remaining role-specific questions. Ask an admin to enable a provider.',
   ])->withInput();
  }
 
@@ -4598,71 +4601,56 @@ return response()->json([
   $seen = [$this->normalizedQuestionText($openingText) => true];
   $excluded = [$openingText];
   $bankQuestionCount = 0;
-  if ($this->questionBankSourceIsReusable($session)) {
-   $bankQuestions = Question::query()
-    ->whereNull('interview_session_id')
-    ->where('category_id', $session->category_id)
-    ->where('position_key', $this->questionBankPositionKey($position))
-    ->where('language_code', $this->questionBankLanguageCode($languageConfig))
-    ->where('reuse_context_key', $this->questionBankContextKey($session))
-    ->where('source_type', 'ai_generated')
-    ->where('source_name', 'AI-generated interview question')
-    ->where('status', 'active')
-    ->where('is_reusable', true)
-    ->whereNotNull('ai_provider')
-    ->orderBy('id')
-    ->get();
-
-   foreach ($bankQuestions as $bankQuestion) {
-    $questionText = trim((string) $bankQuestion->question_text);
-    $normalized = $this->normalizedQuestionText($questionText);
-    $type = (string) $bankQuestion->type;
-    $key = $selectedTypes === [] ? 'Mixed' : $type;
-    if ($normalized === '' || isset($seen[$normalized]) || ! isset($groups[$key])
-     || count($groups[$key]['questions']) >= $groups[$key]['needed']
-     || ! AIService::providerIsSupported((string) $bankQuestion->ai_provider)
-     || Str::lower(trim((string) $bankQuestion->difficulty)) !== Str::lower(trim((string) $session->difficulty))
-     || Str::lower(trim((string) $bankQuestion->industry)) !== Str::lower(trim((string) $session->job_category))
-     || Str::lower(trim((string) $bankQuestion->seniority)) !== Str::lower(trim((string) $session->question_seniority))
-     || substr_count($questionText, '?') !== 1
-     || TranscriptService::wordCount($questionText) < 5
-     || TranscriptService::wordCount($questionText) > 75
-     || ! $alignment->isRoleRelevant($questionText, $position, (string) $session->job_description)
-     || ($selectedTypes !== [] && $checkEnglishQuestionType && ! $this->questionMatchesSelectedType($questionText, $type))) {
-     continue;
-    }
-
-    $seen[$normalized] = true;
-    $excluded[] = $questionText;
-    $groups[$key]['questions'][] = [
-     'text' => $questionText,
-     'provider' => (string) $bankQuestion->ai_provider,
-     'type' => $selectedTypes === [] ? $type : $groups[$key]['type'],
-     'bank_question_id' => $bankQuestion->id,
-     'expected_guide' => $bankQuestion->expected_guide,
-     'mapped_skills' => $bankQuestion->mapped_skills,
-     'exemplar_answer' => $bankQuestion->exemplar_answer,
-    ];
-    $bankQuestionCount++;
-   }
+  $personalized = ! $this->questionBankSourceIsReusable($session);
+  if (! $personalized) {
+   $bankQuestionCount = $this->seedPreparedQuestionsFromBank(
+    $session, $position, $selectedTypes, $languageConfig, $checkEnglishQuestionType,
+    $groups, $seen, $excluded
+   );
   }
+
+  $bankRescueCount = 0;
+  if ($personalized) {
+   $rescueGroups = $groups;
+   $rescueSeen = $seen;
+   $rescueExcluded = $excluded;
+   $bankRescueCount = $this->seedPreparedQuestionsFromBank(
+    $session, $position, $selectedTypes, $languageConfig, $checkEnglishQuestionType,
+    $rescueGroups, $rescueSeen, $rescueExcluded
+   );
+  }
+  $fullBankRescueAvailable = $personalized && $bankRescueCount === $count;
+  $generationDeadlineAt = $bankRescueCount > 0
+   ? min($deadlineAt, microtime(true) + ($fullBankRescueAvailable ? 60 : 120))
+   : $deadlineAt;
+  $configuredProviderCount = count(array_filter(
+   AIService::supportedProviderOptions(),
+   fn (array $option): bool => (bool) ($option['enabled'] ?? false)
+  ));
+  $configuredProviderAvailable = $configuredProviderCount > 0;
 
   if ($bankQuestionCount === $count) {
    return $this->orderedPreparedInterviewQuestions($plan, $groups);
   }
 
   $batchSize = 10;
-  $generate = function (int $requestedCount, array $types, ?callable $validator, bool $fullBatch) use ($session, $requestedProvider, $dataset, $languageConfig, &$excluded, $deadlineAt): ?array {
-   if (! AIService::providerIsConfigured($requestedProvider)) {
+  $generationCallCount = 0;
+  $providerReturnedCount = 0;
+  $attemptedProviders = [];
+  $rejectionCounts = ['provider' => 0, 'duplicate' => 0, 'format' => 0, 'role' => 0, 'type' => 0];
+  $generate = function (int $requestedCount, array $types, ?callable $validator, bool $fullBatch) use ($session, $requestedProvider, $dataset, $languageConfig, &$excluded, $generationDeadlineAt, $fullBankRescueAvailable, $configuredProviderAvailable, $configuredProviderCount, &$generationCallCount, &$providerReturnedCount, &$attemptedProviders): ?array {
+   if (! $configuredProviderAvailable) {
     return null;
    }
-   $providerLimit = $fullBatch ? 4 : 2;
-   $remainingBudget = (int) floor($deadlineAt - microtime(true) - 5);
-   if ($remainingBudget < $providerLimit * 2) {
+   $providerLimit = 4;
+   $timeoutProviderSlots = min(4, $configuredProviderCount);
+   $generationAttempts = $fullBankRescueAvailable || $timeoutProviderSlots > 1 ? 1 : 2;
+   $remainingBudget = (int) floor($generationDeadlineAt - microtime(true) - 3);
+   if ($remainingBudget < 3) {
     return null;
    }
 
-   return AIService::generateQuestionsWithProvider(
+   $generation = AIService::generateQuestionsWithProvider(
     $requestedCount,
     trim((string) $session->target_position),
     (string) $session->difficulty,
@@ -4678,13 +4666,21 @@ return response()->json([
     [
      'exclude_question_texts' => $excluded,
      'question_validator' => $validator,
-     'timeout_seconds' => min($fullBatch ? 20 : 12, intdiv($remainingBudget, $providerLimit)),
+     'timeout_seconds' => min($fullBatch ? 50 : 30, max(3, intdiv($remainingBudget, $timeoutProviderSlots * $generationAttempts))),
      'attempts' => 1,
-     'generation_attempts' => 1,
+     'generation_attempts' => $generationAttempts,
      'max_providers' => $providerLimit,
-     'request_deadline_at' => $deadlineAt,
+     'request_deadline_at' => $generationDeadlineAt,
     ]
    );
+   $generationCallCount++;
+   $providerReturnedCount += count($generation['questions']);
+   $attemptedProviders = array_values(array_unique(array_merge(
+    $attemptedProviders,
+    $generation['attempted_providers']
+   )));
+
+   return $generation;
   };
 
   if (count($groups) > 1 && $bankQuestionCount === 0) {
@@ -4700,23 +4696,28 @@ return response()->json([
     }
     : null;
    $generation = $generate($count, $selectedTypes, $mixedValidator, true);
-   if ($generation === null) {
-    return [];
-   }
-
    $candidates = [];
-   foreach ($generation['questions'] as $generatedIndex => $generatedText) {
+   foreach (($generation['questions'] ?? []) as $generatedIndex => $generatedText) {
     $provider = AIService::normalizeProviderKey($generation['question_providers'][$generatedIndex] ?? $generation['provider'] ?? null);
     $questionText = trim(preg_replace('/\s+/u', ' ', (string) $generatedText) ?? '');
     $normalized = $this->normalizedQuestionText($questionText);
-    if ($provider === '' || $normalized === '' || isset($seen[$normalized])
-     || substr_count($questionText, '?') !== 1
+    if ($provider === '') {
+     $rejectionCounts['provider']++;
+     continue;
+    }
+    if ($normalized === '' || isset($seen[$normalized])) {
+     $rejectionCounts['duplicate']++;
+     continue;
+    }
+    if (substr_count($questionText, '?') !== 1
      || TranscriptService::wordCount($questionText) < 5
      || TranscriptService::wordCount($questionText) > 75) {
+     $rejectionCounts['format']++;
      continue;
     }
     $excluded[] = $questionText;
     if (! $alignment->isRoleRelevant($questionText, $position, (string) $session->job_description)) {
+     $rejectionCounts['role']++;
      continue;
     }
 
@@ -4727,6 +4728,7 @@ return response()->json([
      }
     }
     if ($matches === []) {
+     $rejectionCounts['type']++;
      continue;
     }
 
@@ -4775,7 +4777,7 @@ return response()->json([
      count($groups) === 1
     );
     if ($generation === null) {
-     return [];
+     break;
     }
     if (empty($generation['questions'])) {
      break;
@@ -4785,15 +4787,27 @@ return response()->json([
      $provider = AIService::normalizeProviderKey($generation['question_providers'][$generatedIndex] ?? $generation['provider'] ?? null);
      $questionText = trim(preg_replace('/\s+/u', ' ', (string) $generatedText) ?? '');
      $normalized = $this->normalizedQuestionText($questionText);
-     if ($provider === '' || $normalized === '' || isset($seen[$normalized])
-      || substr_count($questionText, '?') !== 1
+     if ($provider === '') {
+      $rejectionCounts['provider']++;
+      continue;
+     }
+     if ($normalized === '' || isset($seen[$normalized])) {
+      $rejectionCounts['duplicate']++;
+      continue;
+     }
+     if (substr_count($questionText, '?') !== 1
       || TranscriptService::wordCount($questionText) < 5
       || TranscriptService::wordCount($questionText) > 75) {
+      $rejectionCounts['format']++;
       continue;
      }
      $excluded[] = $questionText;
-     if (! $alignment->isRoleRelevant($questionText, $position, (string) $session->job_description)
-      || ($checkEnglishQuestionType && $group['type'] !== null && ! $this->questionMatchesSelectedType($questionText, $group['type']))) {
+     if (! $alignment->isRoleRelevant($questionText, $position, (string) $session->job_description)) {
+      $rejectionCounts['role']++;
+      continue;
+     }
+     if ($checkEnglishQuestionType && $group['type'] !== null && ! $this->questionMatchesSelectedType($questionText, $group['type'])) {
+      $rejectionCounts['type']++;
       continue;
      }
      $seen[$normalized] = true;
@@ -4807,20 +4821,142 @@ return response()->json([
      }
     }
    }
-   if (count($group['questions']) !== $group['needed']) {
-    Log::warning('AI interview question set was incomplete after provider generation.', [
-     'target_position' => $position,
-     'question_type' => $group['type'],
-     'requested_count' => $group['needed'],
-     'prepared_count' => count($group['questions']),
-    ]);
-
-    return [];
-   }
   }
   unset($group);
 
+  if ($personalized) {
+   $bankQuestionCount = $this->seedPreparedQuestionsFromBank(
+    $session, $position, $selectedTypes, $languageConfig, $checkEnglishQuestionType,
+    $groups, $seen, $excluded
+   );
+  }
+
+  $preparedCount = array_sum(array_map(fn (array $group): int => count($group['questions']), $groups));
+  if ($preparedCount !== $count) {
+   if (! $personalized) {
+    $this->cacheIncompletePreparedQuestions($session, $groups, $languageConfig);
+   }
+   Log::warning('AI interview question set was incomplete after provider generation.', [
+    'target_position' => $position,
+    'question_types' => $selectedTypes,
+    'requested_count' => $count,
+    'prepared_count' => $preparedCount,
+    'bank_question_count' => $bankQuestionCount,
+    'selected_provider' => $requestedProvider,
+    'configured_provider_available' => $configuredProviderAvailable,
+    'generation_calls' => $generationCallCount,
+    'provider_returned_count' => $providerReturnedCount,
+    'attempted_providers' => $attemptedProviders,
+    'rejected_candidates' => $rejectionCounts,
+   ]);
+
+   return [];
+  }
+
   return $this->orderedPreparedInterviewQuestions($plan, $groups);
+ }
+
+ private function seedPreparedQuestionsFromBank(
+  InterviewSession $session,
+  string $position,
+  array $selectedTypes,
+  array $languageConfig,
+  bool $checkEnglishQuestionType,
+  array &$groups,
+  array &$seen,
+  array &$excluded
+ ): int {
+  $bankQuestions = Question::query()
+   ->whereNull('interview_session_id')
+   ->where('category_id', $session->category_id)
+   ->where('position_key', $this->questionBankPositionKey($position))
+   ->where('language_code', $this->questionBankLanguageCode($languageConfig))
+   ->where('reuse_context_key', $this->questionBankContextKey($session, true))
+   ->where('source_type', 'ai_generated')
+   ->where('source_name', 'AI-generated interview question')
+   ->where('status', 'active')
+   ->where('is_reusable', true)
+   ->whereNotNull('ai_provider')
+   ->orderBy('id')
+   ->get();
+
+  $alignment = app(InterviewQuestionAlignmentService::class);
+  $bankQuestionCount = 0;
+  foreach ($bankQuestions as $bankQuestion) {
+   $questionText = trim((string) $bankQuestion->question_text);
+   $normalized = $this->normalizedQuestionText($questionText);
+   $type = (string) $bankQuestion->type;
+   $key = $selectedTypes === [] ? 'Mixed' : $type;
+   if ($normalized === '' || isset($seen[$normalized]) || ! isset($groups[$key])
+    || count($groups[$key]['questions']) >= $groups[$key]['needed']
+    || ! AIService::providerIsSupported((string) $bankQuestion->ai_provider)
+    || Str::lower(trim((string) $bankQuestion->difficulty)) !== Str::lower(trim((string) $session->difficulty))
+    || Str::lower(trim((string) $bankQuestion->industry)) !== Str::lower(trim((string) $session->job_category))
+    || Str::lower(trim((string) $bankQuestion->seniority)) !== Str::lower(trim((string) $session->question_seniority))
+    || substr_count($questionText, '?') !== 1
+    || TranscriptService::wordCount($questionText) < 5
+    || TranscriptService::wordCount($questionText) > 75
+    || ! $alignment->isRoleRelevant($questionText, $position, (string) $session->job_description)
+    || ($selectedTypes !== [] && $checkEnglishQuestionType && ! $this->questionMatchesSelectedType($questionText, $type))) {
+    continue;
+   }
+
+   $seen[$normalized] = true;
+   $excluded[] = $questionText;
+   $groups[$key]['questions'][] = [
+    'text' => $questionText,
+    'provider' => (string) $bankQuestion->ai_provider,
+    'type' => $selectedTypes === [] ? $type : $groups[$key]['type'],
+    'bank_question_id' => $bankQuestion->id,
+    'expected_guide' => $bankQuestion->expected_guide,
+    'mapped_skills' => $bankQuestion->mapped_skills,
+    'exemplar_answer' => $bankQuestion->exemplar_answer,
+   ];
+   $bankQuestionCount++;
+  }
+
+  return $bankQuestionCount;
+ }
+
+ private function cacheIncompletePreparedQuestions(InterviewSession $session, array $groups, array $languageConfig): void
+ {
+  foreach ($groups as $group) {
+   foreach ($group['questions'] as $preparedQuestion) {
+    if (isset($preparedQuestion['bank_question_id'])) {
+     continue;
+    }
+    $questionText = (string) $preparedQuestion['text'];
+    $questionType = $preparedQuestion['type'] ?? $this->questionTypeForIndex($questionText, [], 0);
+    $coaching = $this->defaultQuestionCoachingMetadata($questionType);
+    $source = $this->aiGeneratedQuestionSourceMetadata($preparedQuestion['provider']);
+    try {
+     $this->saveGeneratedQuestionToAdminBank([
+      'category_id' => $session->category_id,
+      'question_text' => $questionText,
+      'difficulty' => $session->difficulty,
+      'type' => $questionType,
+      'status' => 'active',
+      'expected_guide' => $coaching['expected_guide'],
+      'mapped_skills' => $coaching['mapped_skills'],
+      'industry' => $session->job_category,
+      'seniority' => $session->question_seniority,
+      'source_name' => $source['source_name'],
+      'source_url' => $source['source_url'],
+      'source_type' => $source['source_type'],
+      'ai_provider' => $source['ai_provider'],
+      'target_position' => trim((string) $session->target_position),
+      'position_key' => $this->questionBankPositionKey($session->target_position),
+      'language_code' => $this->questionBankLanguageCode($languageConfig),
+      'reuse_context_key' => $this->questionBankContextKey($session, true),
+      'is_reusable' => true,
+     ]);
+    } catch (\Throwable $error) {
+     Log::warning('Validated partial interview question could not be saved to the Question Bank.', [
+      'error_type' => $error::class,
+     ]);
+    }
+   }
+  }
  }
 
  /** @return array<int, array<string, mixed>> */
@@ -4846,13 +4982,13 @@ return response()->json([
   return Str::lower(trim((string) ($languageConfig['code'] ?? 'en')));
  }
 
- private function questionBankContextKey(InterviewSession $session): string
+ private function questionBankContextKey(InterviewSession $session, bool $genericContext = false): string
  {
   return hash('sha256', (string) json_encode([
    'focus' => Str::lower(trim((string) $session->interview_focus)),
    'assistance' => Str::lower(trim((string) $session->ai_assistance_level)),
    'simplified' => (bool) data_get($session->accommodation_profile, 'simplified_questions', false),
-   'personalized' => ! $this->questionBankSourceIsReusable($session),
+   'personalized' => ! $genericContext && ! $this->questionBankSourceIsReusable($session),
   ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
  }
 
@@ -6525,11 +6661,11 @@ return response()->json([
  // Quoted answer evidence provides grounding, but its vocabulary does not
  // determine whether the new question is personal, technical, or situational.
  $questionIntent = preg_replace('/“[^”]+”|"[^"]+"|‘[^’]+’/u', 'that answer detail', $question) ?? $question;
- $personal = preg_match('/\b(?:yourself|strengths?|weakness(?:es)?|motivat\w*|career|work style|working style|work preferences?|(?:preferred )?way of working|bring to)\b|\b(?:your|you|candidate.s)\s+(?:own\s+)?(?:interests?|goals?|values?)\b|\b(?:interests?|motivates?)\s+you\b|\bvalues?\s+(?:guide|shape|inform)\s+your\b|\bwhy (?:do|did|would|are) you\b.*\b(?:want|interested|apply|applying|pursue)\b|\b(?:tell me about|describe|walk me through)\s+your background\b|\b(?:what|why|how|which)\b.*\bfit\b/i', $questionIntent) === 1;
- $behavioral = (preg_match('/\b(?:tell me about|describe|share|give (?:me )?an example|walk me through)\b.*\b(?:time|experience|project|incident|challenge|problem|decision|situation|case|work)\b|\bgive (?:me )?an example of how you\b|\b(?:what|how|why|which)\b.*\b(?:did you|have you|was your|you handled|you learned)\b/i', $questionIntent) === 1
+ $personal = preg_match('/\b(?:yourself|strengths?|weakness(?:es)?|motivat\w*|career|work style|working style|work preferences?|(?:preferred )?way of working|bring to)\b|\b(?:your|you|candidate.s)\s+(?:own\s+)?(?:interests?|goals?|values?)\b|\b(?:interests?|motivates?)\s+you\b|\b(?:attract\w*|draw\w*|appeal\w*|excit\w*)\s+(?:to\s+)?you\b|\bwhy\s+(?:this|the|our)\s+(?:role|position|job|company)\b|\bvalues?\s+(?:guide|shape|inform)\s+your\b|\bwhy (?:do|did|would|are) you\b.*\b(?:want|interested|apply|applying|pursue)\b|\b(?:tell me about|describe|walk me through)\s+your background\b|\b(?:what|why|how|which)\b.*\bfit\b/i', $questionIntent) === 1;
+ $behavioral = (preg_match('/\b(?:tell me about|describe|share|give (?:me )?an example|walk me through|recall|talk about)\b.*\b(?:time|experience|project|incident|challenge|problem|decision|situation|case|work)\b|\bgive (?:me )?an example of how you\b|\b(?:what|how|why|which)\b.*\b(?:did you|have you|was your|you handled|you learned)\b/i', $questionIntent) === 1
  || preg_match('/\b(?:walk me through|describe|tell me about|share|explain)\b.*\b(?:you|your team)\s+(?:personally\s+)?(?:[a-z]+ed|built|made|chose|led|ran|found|took|saw)\b/i', $questionIntent) === 1)
  && preg_match('/\b(?:would you|might you|suppose|imagine)\b/i', $questionIntent) !== 1;
- $technical = preg_match('/\b(?:technical|tools?|checks?|methods?|systems?|software|code|database|api|diagnos\w*|debug\w*|design|test\w*|verif\w*|validat\w*|implement\w*|monitor\w*|logic|mechanism|metrics?|troubleshoot\w*|deploy\w*|architecture|algorithm\w*|procedure|protocol)\b/i', $questionIntent) === 1
+ $technical = preg_match('/\b(?:technical|tools?|checks?|methods?|systems?|software|code|database|api|diagnos\w*|debug\w*|design|test\w*|verif\w*|validat\w*|implement\w*|monitor\w*|logic|mechanism|metrics?|troubleshoot\w*|deploy\w*|architecture|algorithm\w*|procedure|protocol|inspect\w*|assess\w*|perform\w*|administer\w*|reconcil\w*|calculat\w*|operat\w*|maintain\w*)\b/i', $questionIntent) === 1
  || (preg_match('/\b(?:process|workflow|method|steps?)\b/i', $questionIntent) === 1
  && preg_match('/\b(?:solve|check|measure|implement|investigate|improve)\b/i', $questionIntent) === 1);
  $situational = preg_match('/\b(?:if|suppose|imagine|scenario|would you|might you|how would|what would|how do you (?:handle|respond|approach|prioritize|adapt|confirm)|what do you do when)\b/i', $questionIntent) === 1;

@@ -494,16 +494,25 @@ class InterviewPreparedQuestionsTest extends TestCase
         ];
     }
 
-    public function test_incomplete_and_unrelated_provider_questions_leave_no_partial_rows(): void
+    public function test_incomplete_set_caches_valid_partial_questions_and_next_start_generates_only_missing_slots(): void
     {
         Setting::setVal('int_max_questions', 10, 'interview', 'integer');
         $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
         $category = $this->category();
         $this->provider();
         $generationRequests = 0;
+        $phase = 'initial';
+        $missingQuestions = array_slice($this->preparedQuestionTexts(), 1);
+        $requestedCounts = [];
 
-        Http::fake(['api.openai.com/*' => function ($request) use (&$generationRequests) {
+        Http::fake(['api.openai.com/*' => function ($request) use (&$generationRequests, &$phase, $missingQuestions, &$requestedCounts) {
             $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+            if ($phase === 'retry') {
+                preg_match('/Generate\s+(\d+)\s+mock interview questions/i', $prompt, $match);
+                $requestedCounts[] = (int) ($match[1] ?? 0);
+
+                return $this->providerResponse(json_encode(['questions' => $missingQuestions]));
+            }
             if (str_contains($prompt, 'mock interview questions')) {
                 $generationRequests++;
                 return $this->providerResponse(json_encode(['questions' => [
@@ -523,7 +532,117 @@ class InterviewPreparedQuestionsTest extends TestCase
 
         $this->assertGreaterThan(0, $generationRequests);
         $this->assertDatabaseCount('interview_sessions', 0);
-        $this->assertDatabaseCount('questions', 0);
+        $this->assertDatabaseCount('questions', 1);
+        $this->assertTrue((bool) Question::whereNull('interview_session_id')->sole()->is_reusable);
+
+        $phase = 'retry';
+        $secondUser = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $session = $this->startPreparedForUser($secondUser, $category);
+        $this->assertSame([9], $requestedCounts);
+        $this->assertCount(11, Question::where('interview_session_id', $session->id)->get());
+        $this->assertSame(10, Question::whereNull('interview_session_id')->count());
+    }
+
+    public function test_short_first_provider_response_is_topped_up_before_the_interview_starts(): void
+    {
+        Setting::setVal('int_max_questions', 10, 'interview', 'integer');
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $category = $this->category();
+        $this->provider();
+        $texts = array_slice($this->preparedQuestionTexts(), 0, 3);
+        $requestedCounts = [];
+        Http::fake(['api.openai.com/*' => function ($request) use ($texts, &$requestedCounts) {
+            $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+            preg_match('/Generate\s+(\d+)\s+mock interview questions/i', $prompt, $match);
+            $requestedCounts[] = (int) ($match[1] ?? 0);
+
+            return $this->providerResponse(json_encode(['questions' => count($requestedCounts) === 1
+                ? [$texts[0]]
+                : array_slice($texts, 1)]));
+        }]);
+
+        $session = $this->startPreparedForUser($user, $category, ['num_questions' => 3]);
+
+        $this->assertSame([3, 2], $requestedCounts);
+        $this->assertSame($texts, Question::where('interview_session_id', $session->id)->orderBy('id')->get()->skip(1)->pluck('question_text')->all());
+        $this->assertSame(3, Question::whereNull('interview_session_id')->count());
+    }
+
+    public function test_an_unavailable_first_provider_uses_another_configured_provider_for_preparation(): void
+    {
+        Setting::setVal('int_max_questions', 10, 'interview', 'integer');
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $category = $this->category();
+        $this->provider();
+        AiProvider::create([
+            'name' => 'Groq',
+            'api_endpoint' => 'https://api.groq.com/openai/v1',
+            'api_key' => Crypt::encryptString('test-groq-key'),
+            'status' => 'active',
+        ]);
+        $question = $this->preparedQuestionTexts()[0];
+        $urls = [];
+        Http::fake(function ($request) use ($question, &$urls) {
+            $urls[] = $request->url();
+
+            return str_contains($request->url(), 'api.openai.com')
+                ? Http::response(['error' => ['message' => 'provider unavailable']], 503)
+                : $this->providerResponse(json_encode(['questions' => [$question]]));
+        });
+
+        $session = $this->startPreparedForUser($user, $category, ['num_questions' => 1]);
+
+        $this->assertTrue(collect($urls)->contains(fn (string $url): bool => str_contains($url, 'api.openai.com')));
+        $this->assertTrue(collect($urls)->contains(fn (string $url): bool => str_contains($url, 'api.groq.com')));
+        $this->assertSame('groq', Question::where('interview_session_id', $session->id)->orderBy('id')->skip(1)->firstOrFail()->ai_provider);
+    }
+
+    public function test_personalized_interview_prefers_fresh_ai_and_can_use_generic_bank_when_providers_go_offline(): void
+    {
+        Setting::setVal('int_max_questions', 10, 'interview', 'integer');
+        $category = $this->category();
+        $this->provider();
+        $texts = array_slice($this->preparedQuestionTexts(), 0, 2);
+        $requests = 0;
+        Http::fake(['api.openai.com/*' => function () use ($texts, &$requests) {
+            return $this->providerResponse(json_encode(['questions' => [$texts[$requests++]]]));
+        }]);
+
+        $this->startPreparedForUser(User::factory()->create(), $category, ['num_questions' => 1]);
+        $personalized = $this->startPreparedForUser(User::factory()->create(), $category, [
+            'num_questions' => 1,
+            'resume_text' => 'I built a private inventory API during a capstone project.',
+        ]);
+        $this->assertSame($texts[1], Question::where('interview_session_id', $personalized->id)->orderBy('id')->skip(1)->firstOrFail()->question_text);
+
+        AiProvider::query()->update(['status' => 'inactive']);
+        foreach ([
+            ['resume_text' => 'I completed an unrelated private project.'],
+            ['job_description' => 'This specific opening uses a private pipeline.'],
+        ] as $context) {
+            $session = $this->startPreparedForUser(User::factory()->create(), $category, array_merge(['num_questions' => 1], $context));
+            $this->assertSame($texts[0], Question::where('interview_session_id', $session->id)->orderBy('id')->skip(1)->firstOrFail()->question_text);
+        }
+        $this->assertSame(2, $requests);
+    }
+
+    public function test_natural_personal_question_wording_is_accepted_for_the_selected_role(): void
+    {
+        Setting::setVal('int_max_questions', 10, 'interview', 'integer');
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $category = $this->category();
+        $this->provider();
+        $question = 'What attracted you to the Developer role?';
+        Http::fake(['api.openai.com/*' => fn () => $this->providerResponse(json_encode(['questions' => [$question]]))]);
+
+        $session = $this->startPreparedForUser($user, $category, [
+            'num_questions' => 1,
+            'question_types' => ['Personal'],
+        ]);
+
+        $saved = Question::where('interview_session_id', $session->id)->orderBy('id')->skip(1)->firstOrFail();
+        $this->assertSame($question, $saved->question_text);
+        $this->assertSame('Personal', $saved->type);
     }
 
     private function category(): Category

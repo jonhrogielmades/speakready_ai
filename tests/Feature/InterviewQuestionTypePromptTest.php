@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AiProvider;
+use App\Models\AiProviderLog;
 use App\Services\AIService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
@@ -37,13 +38,14 @@ class InterviewQuestionTypePromptTest extends TestCase
         ]);
 
         $examples = [
-            'Behavioral' => 'Tell me about a time you used a skill relevant to the Developer role.',
+            'Behavioral' => 'Can you tell me about a time you used a skill relevant to the Developer role?',
             'Situational' => 'If an urgent priority changed during a Developer task, how would you respond?',
             'Technical' => 'How would you check that your work as a Developer meets the required standard?',
             'Personal' => 'What motivates you to pursue the Developer role?',
         ];
 
         foreach ($examples as $type => $example) {
+            $this->assertSame(1, substr_count($example, '?'));
             AIService::generateQuestions(
                 1,
                 'Developer',
@@ -254,6 +256,48 @@ class InterviewQuestionTypePromptTest extends TestCase
         $this->assertSame(2, $calls);
     }
 
+    public function test_question_generation_retries_questions_that_fail_the_interview_format_gate(): void
+    {
+        AiProvider::create([
+            'name' => 'OpenAI',
+            'api_endpoint' => 'https://api.openai.com/v1/chat/completions/',
+            'api_key' => Crypt::encryptString('test-openai-key'),
+            'status' => 'active',
+        ]);
+        $requestedCounts = [];
+        Http::fake(['api.openai.com/*' => function ($request) use (&$requestedCounts) {
+            $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+            preg_match('/Generate (\d+) mock interview questions/', $prompt, $match);
+            $requestedCounts[] = (int) ($match[1] ?? 0);
+            $questions = count($requestedCounts) === 1
+                ? [
+                    'How would you diagnose a slow Developer API response?',
+                    'Describe your Developer experience.',
+                    'Why?',
+                ]
+                : [
+                    'How would you test a Developer API change before release?',
+                    'How would you investigate an intermittent Developer deployment failure?',
+                ];
+
+            return Http::response(['choices' => [[
+                'finish_reason' => 'stop',
+                'message' => ['content' => json_encode(['questions' => $questions])],
+            ]]], 200);
+        }]);
+
+        $result = AIService::generateQuestionsWithProvider(
+            3, 'Developer', 'medium', 'Job Interview', 'openai',
+            requestOptions: ['only_requested_provider' => true, 'generation_attempts' => 2]
+        );
+
+        $this->assertTrue($result['complete']);
+        $this->assertSame([3, 2], $requestedCounts);
+        $this->assertCount(3, $result['questions']);
+        $this->assertNotContains('Describe your Developer experience.', $result['questions']);
+        $this->assertNotContains('Why?', $result['questions']);
+    }
+
     public function test_question_generation_preserves_valid_partial_output_after_a_later_request_fails(): void
     {
         AiProvider::create([
@@ -347,5 +391,118 @@ class InterviewQuestionTypePromptTest extends TestCase
         $this->assertSame([], $result['questions']);
         $this->assertSame([], $result['attempted_providers']);
         Http::assertNothingSent();
+    }
+
+    public function test_question_generation_uses_medium_reasoning_for_openai_without_changing_feedback_settings(): void
+    {
+        config()->set('services.openai.model', 'gpt-6-astra');
+        config()->set('services.openai.reasoning_effort', 'high');
+        AiProvider::create([
+            'name' => 'OpenAI',
+            'api_endpoint' => 'https://api.openai.com/v1/chat/completions/',
+            'api_key' => Crypt::encryptString('test-openai-key'),
+            'status' => 'active',
+        ]);
+        $payload = [];
+        Http::fake(['api.openai.com/*' => function ($request) use (&$payload) {
+            $payload = $request->data();
+
+            return Http::response(['choices' => [[
+                'finish_reason' => 'stop',
+                'message' => ['content' => json_encode(['questions' => [
+                    'How would you diagnose a slow Developer API response?',
+                ]])],
+            ]]], 200);
+        }]);
+
+        $result = AIService::generateQuestionsWithProvider(
+            1, 'Developer', 'medium', 'Job Interview', 'openai',
+            requestOptions: ['only_requested_provider' => true, 'generation_attempts' => 1]
+        );
+
+        $this->assertTrue($result['complete']);
+        $this->assertSame('medium', $payload['reasoning_effort'] ?? null);
+        $this->assertGreaterThanOrEqual(4096, (int) ($payload['max_completion_tokens'] ?? 0));
+        $this->assertSame('high', config('services.openai.reasoning_effort'));
+    }
+
+    public function test_question_generation_uses_medium_thinking_for_gemini(): void
+    {
+        config()->set('services.gemini.thinking_level', 'high');
+        AiProvider::create([
+            'name' => 'Gemini',
+            'api_endpoint' => 'https://generativelanguage.googleapis.com/v1beta',
+            'api_key' => Crypt::encryptString('test-gemini-key'),
+            'status' => 'active',
+        ]);
+        $payload = [];
+        Http::fake(['generativelanguage.googleapis.com/*' => function ($request) use (&$payload) {
+            $payload = $request->data();
+
+            return Http::response(['candidates' => [[
+                'finishReason' => 'STOP',
+                'content' => ['parts' => [['text' => json_encode(['questions' => [
+                    'How would you diagnose a slow Developer API response?',
+                ]])]]],
+            ]]], 200);
+        }]);
+
+        $result = AIService::generateQuestionsWithProvider(
+            1, 'Developer', 'medium', 'Job Interview', 'gemini',
+            requestOptions: ['only_requested_provider' => true, 'generation_attempts' => 1]
+        );
+
+        $this->assertTrue($result['complete']);
+        $this->assertSame('medium', data_get($payload, 'generationConfig.thinkingConfig.thinkingLevel'));
+        $this->assertSame('high', config('services.gemini.thinking_level'));
+    }
+
+    public function test_question_generation_skips_open_circuit_before_limiting_provider_cascade(): void
+    {
+        config()->set('services.ai_providers.circuit_breaker_enabled', true);
+        config()->set('services.ai_providers.circuit_breaker_in_tests', true);
+        config()->set('services.ai_providers.interview_provider_priority', 'groq');
+        AiProvider::create([
+            'name' => 'OpenAI',
+            'api_endpoint' => 'https://api.openai.com/v1/chat/completions/',
+            'api_key' => Crypt::encryptString('test-openai-key'),
+            'status' => 'active',
+        ]);
+        AiProvider::create([
+            'name' => 'Groq',
+            'api_endpoint' => 'https://api.groq.com/openai/v1',
+            'api_key' => Crypt::encryptString('test-groq-key'),
+            'status' => 'active',
+        ]);
+        foreach (range(1, 3) as $index) {
+            AiProviderLog::create([
+                'module' => 'question_generation',
+                'endpoint' => 'openai',
+                'response_time_ms' => 100 + $index,
+                'status' => 'failed',
+            ]);
+        }
+        $requestedUrls = [];
+        Http::fake(function ($request) use (&$requestedUrls) {
+            $requestedUrls[] = $request->url();
+
+            return Http::response(['choices' => [[
+                'finish_reason' => 'stop',
+                'message' => ['content' => json_encode(['questions' => [
+                    'How would you diagnose a slow Developer API response?',
+                ]])],
+            ]]], 200);
+        });
+
+        $result = AIService::generateQuestionsWithProvider(
+            1, 'Developer', 'medium', 'Job Interview', 'openai',
+            requestOptions: ['max_providers' => 1, 'generation_attempts' => 1]
+        );
+
+        $this->assertTrue($result['complete'], json_encode(['result' => $result, 'urls' => $requestedUrls]));
+        $this->assertSame('groq', $result['provider']);
+        $this->assertSame(['groq'], $result['attempted_providers']);
+        $this->assertCount(1, $requestedUrls);
+        $this->assertStringContainsString('api.groq.com', $requestedUrls[0]);
     }
 }

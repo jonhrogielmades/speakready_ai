@@ -408,7 +408,7 @@ class AIService
  }
 
  $questionTypeExamples = [
- 'Behavioral' => "Tell me about a time you used a skill relevant to the {$targetPosition} role.",
+ 'Behavioral' => "Can you tell me about a time you used a skill relevant to the {$targetPosition} role?",
  'Situational' => "If an urgent priority changed during a {$targetPosition} task, how would you respond?",
  'Technical' => "How would you check that your work as a {$targetPosition} meets the required standard?",
  'Personal' => "What motivates you to pursue the {$targetPosition} role?",
@@ -480,18 +480,21 @@ class AIService
  $providerCandidates = $strictRequestedProvider
   ? (self::providerIsSupported($requestedProvider)? [$requestedProvider]: [])
   : self::providerPriorityList($provider);
- $providers = self::limitProvidersForRequest(
-  array_values(array_filter(
-    $providerCandidates,
-   fn (string $candidate): bool => self::shouldAttemptProvider($candidate)
-  )),
-  $requestOptions
- );
+ $configuredProviders = array_values(array_filter(
+  $providerCandidates,
+  fn (string $candidate): bool => self::shouldAttemptProvider($candidate)
+ ));
+ $circuitOpenProviders = array_values(array_filter(
+  $configuredProviders,
+  fn (string $candidate): bool => self::providerCircuitIsOpen($candidate, 'question_generation')
+ ));
+ $providers = self::limitProvidersForRequest(array_values(array_diff($configuredProviders, $circuitOpenProviders)), $requestOptions);
  $attemptedProviders = [];
  $providersUsed = [];
  $acceptedQuestions = [];
  $questionProviders = [];
  $rejectedQuestions = [];
+ $rejectionCounts = ['duplicate' => 0, 'format_mismatch' => 0, 'role_mismatch' => 0, 'type_mismatch' => 0, 'provider_error' => 0];
  $questionKey = static function (string $question): string {
   $normalized = preg_replace('/\s+/u', ' ', trim($question))?? trim($question);
 
@@ -557,10 +560,24 @@ class AIService
      foreach ($questions as $question) {
       $key = $questionKey($question);
       if ($key === '' || isset($seenQuestionKeys[$key])) {
+       $rejectionCounts['duplicate']++;
        continue;
       }
-      if (! $alignment->isRoleRelevant($question, $targetPosition, $jobDescription)
-       || ($questionValidator && ! $questionValidator($question))) {
+      $wordCount = TranscriptService::wordCount($question);
+      if (substr_count($question, '?') !== 1 || $wordCount < 5 || $wordCount > 75) {
+       $rejectionCounts['format_mismatch']++;
+       $seenQuestionKeys[$key] = true;
+       $rejectedQuestions[] = $question;
+       continue;
+      }
+      if (! $alignment->isRoleRelevant($question, $targetPosition, $jobDescription)) {
+       $rejectionCounts['role_mismatch']++;
+       $seenQuestionKeys[$key] = true;
+       $rejectedQuestions[] = $question;
+       continue;
+      }
+      if ($questionValidator && ! $questionValidator($question)) {
+       $rejectionCounts['type_mismatch']++;
        $seenQuestionKeys[$key] = true;
        $rejectedQuestions[] = $question;
        continue;
@@ -572,6 +589,13 @@ class AIService
        $providersUsed[] = $currentProvider;
       }
       if (count($acceptedQuestions) === $requestedCount) {
+       Log::info('AI question generation completed.', [
+        'requested_count' => $requestedCount,
+        'accepted_count' => $requestedCount,
+        'rejected_counts' => $rejectionCounts,
+        'attempted_providers' => $attemptedProviders,
+        'circuit_open_providers' => $circuitOpenProviders,
+       ]);
        return [
         'questions' => $acceptedQuestions,
         'question_providers' => $questionProviders,
@@ -585,6 +609,7 @@ class AIService
       }
     }
    } catch (\Throwable $e) {
+    $rejectionCounts['provider_error']++;
     if (self::externalAiDisabledForTests() && $e instanceof StrayRequestException) {
      return [
        'questions' => $acceptedQuestions,
@@ -616,17 +641,23 @@ class AIService
   Log::warning('AI question generation returned fewer valid questions than requested.', [
    'requested_count' => $requestedCount,
    'generated_count' => count($acceptedQuestions),
+   'rejected_counts' => $rejectionCounts,
    'attempted_providers' => $attemptedProviders,
+   'circuit_open_providers' => $circuitOpenProviders,
   ]);
  } elseif ($providers === []) {
-  Log::error('AI question generation could not start because no configured provider was available.', [
+  Log::error('AI question generation could not start because no configured provider was ready.', [
    'requested_provider' => self::normalizeProviderName($provider),
+   'rejected_counts' => $rejectionCounts,
+   'circuit_open_providers' => $circuitOpenProviders,
   ]);
  } else {
   Log::error('AI question generation accepted no valid questions from configured providers.', [
    'requested_provider' => self::normalizeProviderName($provider),
    'attempted_providers' => $attemptedProviders,
    'attempts_per_provider' => $maxRetries,
+   'rejected_counts' => $rejectionCounts,
+   'circuit_open_providers' => $circuitOpenProviders,
   ]);
  }
 
@@ -1864,13 +1895,13 @@ return $topic!== ''? self::excerpt($topic, 90): '';
 
  private static function callOpenAI(
  $prompt,
- $systemPrompt = null,?int $timeoutSeconds = null,?int $attempts = null,?array $responseFormat = null,?string $modelOverride = null,?int $maxOutputTokens = null, bool $requireFinishReason = false,?float $requestDeadlineAt = null, bool $feedbackSchemaFallback = false
+ $systemPrompt = null,?int $timeoutSeconds = null,?int $attempts = null,?array $responseFormat = null,?string $modelOverride = null,?int $maxOutputTokens = null, bool $requireFinishReason = false,?float $requestDeadlineAt = null, bool $feedbackSchemaFallback = false, bool $questionGeneration = false
  ) {
  try {
  return self::callOpenAIWithModel(
  $prompt, $systemPrompt, $timeoutSeconds, $attempts, $responseFormat,
  $modelOverride, $maxOutputTokens, $requireFinishReason, $requestDeadlineAt,
- $feedbackSchemaFallback
+ $feedbackSchemaFallback, $questionGeneration
  );
  } catch (RequestException $error) {
  if (! $feedbackSchemaFallback || ! self::openAiFeedbackModelUnavailable($error->response)) {
@@ -1895,7 +1926,7 @@ return $topic!== ''? self::excerpt($topic, 90): '';
  return self::callOpenAIWithModel(
  $prompt, $systemPrompt, $timeoutSeconds, $attempts, $responseFormat,
  $fallbackModel, $maxOutputTokens, $requireFinishReason, $requestDeadlineAt,
- $feedbackSchemaFallback
+ $feedbackSchemaFallback, $questionGeneration
  );
  }
  }
@@ -1917,7 +1948,7 @@ return $topic!== ''? self::excerpt($topic, 90): '';
 
  private static function callOpenAIWithModel(
  $prompt,
- $systemPrompt = null,?int $timeoutSeconds = null,?int $attempts = null,?array $responseFormat = null,?string $modelOverride = null,?int $maxOutputTokens = null, bool $requireFinishReason = false,?float $requestDeadlineAt = null, bool $feedbackSchemaFallback = false
+ $systemPrompt = null,?int $timeoutSeconds = null,?int $attempts = null,?array $responseFormat = null,?string $modelOverride = null,?int $maxOutputTokens = null, bool $requireFinishReason = false,?float $requestDeadlineAt = null, bool $feedbackSchemaFallback = false, bool $questionGeneration = false
  ) {
  $credentials = self::providerCredentials('openai', $modelOverride);
  $apiKey = $credentials['api_key'];
@@ -1930,6 +1961,10 @@ return $topic!== ''? self::excerpt($topic, 90): '';
  'Authorization' => "Bearer {$apiKey}",
  'Content-Type' => 'application/json',
  ]);
+ $generationParameters = self::openAiGenerationParameters($model, $maxOutputTokens?? (int) env('AI_JSON_MAX_TOKENS', 4096), 0.0);
+ if ($questionGeneration && isset($generationParameters['reasoning_effort'])) {
+  $generationParameters['reasoning_effort'] = 'medium';
+ }
  $payload = array_merge([
  'model' => $model,
  'response_format' => $responseFormat,
@@ -1937,7 +1972,7 @@ return $topic!== ''? self::excerpt($topic, 90): '';
  ['role' => 'system', 'content' => $sysMsg],
  ['role' => 'user', 'content' => $prompt],
  ],
- ], self::openAiGenerationParameters($model, $maxOutputTokens?? (int) env('AI_JSON_MAX_TOKENS', 4096), 0.0));
+ ], $generationParameters);
  try {
  $response = $request->post($endpoint, $payload);
  } catch (RequestException $e) {
@@ -6917,9 +6952,10 @@ PROMPT;
  $maxOutputTokens,
  $requireFinishReason,
  $requestDeadlineAt,
- in_array($module, ['feedback_generation', 'feedback_smoke'], true)
+ in_array($module, ['feedback_generation', 'feedback_smoke'], true),
+ $module === 'question_generation'
  ),
- 'gemini' => self::callGemini($prompt, $timeoutSeconds, $attempts, $responseFormat, $maxOutputTokens, $requireFinishReason, $requestDeadlineAt),
+ 'gemini' => self::callGemini($prompt, $timeoutSeconds, $attempts, $responseFormat, $maxOutputTokens, $requireFinishReason, $requestDeadlineAt, $module === 'question_generation'),
  'cohere' => self::callCohere($prompt, $timeoutSeconds, $attempts, $responseFormat, $maxOutputTokens, $requireFinishReason, $requestDeadlineAt, in_array($module, ['feedback_generation', 'feedback_smoke'], true)),
  'groq' => self::callGroq($prompt, $timeoutSeconds, $attempts, $responseFormat, $maxOutputTokens, $requireFinishReason, $requestDeadlineAt, in_array($module, ['feedback_generation', 'feedback_smoke'], true)),
  default => [],
@@ -8509,7 +8545,7 @@ PROMPT;
  preg_match_all('/\b(ensur\w*|prioriti[sz]\w*|expedit\w*|resolv\w*|satisf\w*|deliver(?:ed|ing)?|follow\s+up)\b/iu',
   (string) $premise[1], $claims);
  $answerRoots = self::personalClaimGroundingRoots($answerText);
- foreach ($claims[1] ?? [] as $claim) {
+ foreach ($claims[1] as $claim) {
   $claimRoots = self::personalClaimGroundingRoots((string) $claim);
   if ($claimRoots !== [] && count(array_intersect($claimRoots, $answerRoots)) === 0) {
    return true;
@@ -11826,7 +11862,7 @@ PROMPT;
  return min($maximum, $exponential + $jitter);
  }
 
- private static function callGemini($prompt,?int $timeoutSeconds = null,?int $attempts = null,?array $responseFormat = null,?int $maxOutputTokens = null, bool $requireFinishReason = false,?float $requestDeadlineAt = null)
+ private static function callGemini($prompt,?int $timeoutSeconds = null,?int $attempts = null,?array $responseFormat = null,?int $maxOutputTokens = null, bool $requireFinishReason = false,?float $requestDeadlineAt = null, bool $questionGeneration = false)
  {
  $credentials = self::providerCredentials('gemini');
  $url = self::geminiGenerateContentEndpoint($credentials['endpoint'], $credentials['model'], $credentials['api_key']);
@@ -11834,7 +11870,9 @@ PROMPT;
  $generationConfig = self::geminiGenerationConfig(
  $credentials['model'],
  $maxOutputTokens?? (int) env('AI_JSON_MAX_TOKENS', 4096),
- 0.0
+ 0.0,
+ false,
+ $questionGeneration ? 'medium' : null
  );
  $schema = self::providerResponseSchema($responseFormat);
  $generationConfig = self::geminiJsonResponseConfig($generationConfig, $credentials['model'], $schema);
@@ -11871,7 +11909,8 @@ PROMPT;
  string $model,
  int $maximumTokens,
  float $temperature,
- bool $includeTopP = false
+ bool $includeTopP = false,
+ ?string $thinkingLevelOverride = null
  ): array {
  $model = strtolower(trim($model));
  $isGeminiFour = str_starts_with($model, 'gemini-4-');
@@ -11893,7 +11932,7 @@ PROMPT;
  }
 
  if ($supportsThinkingLevel) {
- $thinkingLevel = strtolower(trim((string) config('services.gemini.thinking_level', 'high')));
+ $thinkingLevel = strtolower(trim((string) ($thinkingLevelOverride ?? config('services.gemini.thinking_level', 'high'))));
  if (! in_array($thinkingLevel, ['low', 'medium', 'high'], true)) {
  $thinkingLevel = 'high';
  }
