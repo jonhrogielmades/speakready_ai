@@ -7336,7 +7336,7 @@ PROMPT;
  $personalClaimText,
  $questionPremises
  );
- foreach ($questionPremises[1] ?? [] as $premise) {
+ foreach ($questionPremises[1] as $premise) {
  $premiseClaim = 'You '.trim((string) $premise);
  if (self::personalFactualClausesHaveUnsupportedGrounding($premiseClaim, $answerText, $claimContext)
  || self::betterSampleAnswerHasUnsupportedOutcome($premiseClaim, $answerText)) {
@@ -7656,12 +7656,12 @@ PROMPT;
  $text = preg_replace_callback(
  '/(["\'])([^"\']+)\1|“([^”]+)”|‘([^’]+)’/u',
  static function (array $matches) use ($normalizedAnswer): string {
- $quotedSource = (string) (($matches[2] ?? '') ?: (($matches[3] ?? '') ?: ($matches[4] ?? '')));
+ $quotedSource = (string) ($matches[2] ?: (($matches[3] ?? '') ?: ($matches[4] ?? '')));
  $quoted = self::normalizeEvidenceText($quotedSource);
 
  return $quoted!== '' && self::wordCount($quoted) >= 3 && self::candidateTextContainsPhrase($normalizedAnswer, $quoted)
  ? ' '
- : (string) ($matches[0]?? '');
+ : (string) $matches[0];
  },
  $text
  )?? $text;
