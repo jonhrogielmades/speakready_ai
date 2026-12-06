@@ -3426,6 +3426,7 @@ class UserSideHardeningTest extends TestCase
  ]],
  'session_feedback' => [
  'overall_summary' => 'Across the customer billing answer, the voice response gave action and follow-up details. The next focus is to add the final customer result.',
+ 'overall_feedback' => 'The saved customer support answer says you listened to the customer, fixed a billing issue, followed up the next day, and documented the resolution for the support team. These details give the interviewer a concrete sequence of actions after the billing issue. The answer does not describe what the customer or support team observed after the follow-up, so the final effect remains unclear. In a future response, keep the billing and follow-up details and add a result you can verify if one is available.',
  'strengths' => 'The voice answer gave a clear customer support example.',
  'weaknesses' => 'The answer could add the final customer result.',
  'improvement_suggestions' => 'Keep the customer billing action and follow-up clear, then add one true customer result.',
