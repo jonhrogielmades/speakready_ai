@@ -314,6 +314,7 @@ class AdminAiProviderEvaluationTest extends TestCase
  'strengths' => 'The answer included "'.$quote.'" and an order status check, which gives a specific action for the difficult customer question.',
  'weaknesses' => 'The answer does not explain what the quick update told the upset customer after the order status check.',
  'improvement_suggestions' => 'In your next difficult customer answer, explain what you said in the quick update after checking the order status.',
+ 'overall_feedback' => 'The saved answer says "'.$quote.'" and describes checking the order status with the delivery team. The customer received the item the next day and thanked us; future practice could clarify what was said in the quick update.',
  ]];
  Http::fakeSequence()
  ->push($this->providerJsonResponse('OpenAI', $answerReview))
@@ -1463,6 +1464,7 @@ class AdminAiProviderEvaluationTest extends TestCase
  'strengths' => 'The answer used the saved detail "'.$evidenceQuote.'" clearly.',
  'weaknesses' => 'The review should check whether "'.$evidenceQuote.'" is clearly connected to the final result or effect.',
  'improvement_suggestions' => 'Keep "'.$evidenceQuote.'" and clearly connect it to the true outcome without inventing facts.',
+ 'overall_feedback' => 'The saved answer states "'.$answerText.'" These details give the interviewer concrete evidence for the question. A future answer can explain how the stated action relates to its outcome when that link is known.',
  ],
  'review_context' => [
  'rubric_name' => 'SpeakReady detailed interview feedback rubric',
