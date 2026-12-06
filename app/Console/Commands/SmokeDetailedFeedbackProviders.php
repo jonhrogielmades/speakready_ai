@@ -112,7 +112,7 @@ class SmokeDetailedFeedbackProviders extends Command
                     $session,
                     $answers,
                     [$item],
-                    45,
+                    100,
                     null,
                     $showRejected ? function (?array $candidate, array $errors, string $provider): void {
                         $this->line("Rejected {$provider} summary: ".implode(' | ', $errors));

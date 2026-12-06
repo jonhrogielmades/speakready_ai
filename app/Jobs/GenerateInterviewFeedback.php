@@ -32,7 +32,7 @@ class GenerateInterviewFeedback implements ShouldQueue
 
     public int $tries = 3;
 
-    public int $timeout = 190;
+    public int $timeout = 215;
 
     public string $runToken;
 
@@ -57,6 +57,11 @@ class GenerateInterviewFeedback implements ShouldQueue
 
     public function handle(DetailedFeedbackReviewService $reviewService): void
     {
+        // Leave time for persistence and failure cleanup before the worker
+        // timeout. A failed prepared summary can otherwise consume 100 seconds
+        // before starting a separate 120-second full provider review.
+        $reviewDeadlineAt = microtime(true) + $this->timeout - 15;
+
         $session = InterviewSession::query()
             ->whereKey($this->sessionId)
             ->where('user_id', $this->userId)
@@ -92,7 +97,7 @@ class GenerateInterviewFeedback implements ShouldQueue
             return;
         }
 
-        $lock = Cache::lock('feedback-generation:'.$this->sessionId, 200);
+        $lock = Cache::lock('feedback-generation:'.$this->sessionId, 225);
         if (! $lock->get()) {
             // Another worker owns this review. Keep this attempt available if it crashes.
             $this->release(15);
@@ -158,7 +163,11 @@ class GenerateInterviewFeedback implements ShouldQueue
                 }
             }
             if (! $completedFromAnswers) {
-                $reviewService->refreshWithProvidersIfNeeded($session, null, 120, true);
+                $remainingSeconds = min(120, (int) floor($reviewDeadlineAt - microtime(true)));
+                if ($remainingSeconds < 3) {
+                    throw new \RuntimeException('No time remains for the full provider review in this job attempt.');
+                }
+                $reviewService->refreshWithProvidersIfNeeded($session, null, $remainingSeconds, true);
             }
             $session->refresh()->load(['score', 'feedback']);
             if ($reviewService->shouldRefreshWithProvider($session)

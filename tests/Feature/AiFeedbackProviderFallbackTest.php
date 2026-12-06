@@ -1334,7 +1334,7 @@ class AiFeedbackProviderFallbackTest extends TestCase
         $this->assertSame('cohere', $feedback['_provider_key']);
         $this->assertSame(true, data_get($feedback, 'per_question_feedback.0.provider_narratives_verified'));
         Http::assertSent(fn ($request): bool => data_get($request->data(), 'max_tokens') === 4096
-            && data_get($request->data(), 'thinking.token_budget') === 512);
+            && data_get($request->data(), 'thinking.token_budget') === 2048);
     }
 
     public function test_cohere_does_not_accept_max_tokens_completion_as_valid_feedback(): void

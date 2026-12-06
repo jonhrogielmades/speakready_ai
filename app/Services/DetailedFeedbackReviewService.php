@@ -56,7 +56,7 @@ class DetailedFeedbackReviewService
  $this->sessionData($session),
  $this->answersData($answers),
  $preparedItems,
- 45,
+ 100,
  fn (array $candidate, string $candidateProvider): bool =>
  ($this->providerFeedbackValidation($answers, $candidate, $candidateProvider, ! (bool) $session->game_level_id)['status'] ?? null) === 'verified',
  null,
