@@ -34,17 +34,17 @@ class OverallFeedbackValidationTest extends TestCase
         ];
     }
 
-    public function test_overall_feedback_requires_five_to_ten_complete_grounded_sentences(): void
+    public function test_overall_feedback_accepts_concise_and_existing_grounded_summaries(): void
     {
         $this->assertTrue(AIService::visibleSessionFeedbackIsProviderUsable($this->feedback(), $this->answers(), true));
 
         $short = $this->feedback();
-        $short['overall_feedback'] = 'The query plan answer describes row estimates. The incident answer describes deployment logs. Both answers give diagnostic steps. The final findings are not stated.';
-        $this->assertFalse(AIService::visibleSessionFeedbackIsProviderUsable($short, $this->answers(), true));
+        $short['overall_feedback'] = 'The query plan answer describes row estimates, while the incident answer describes deployment logs.';
+        $this->assertTrue(AIService::visibleSessionFeedbackIsProviderUsable($short, $this->answers(), true));
 
         $long = $this->feedback();
         $long['overall_feedback'] .= ' The query plan is named. The row estimates are named. The index is named. The deployment logs are named. The production incident is named.';
-        $this->assertFalse(AIService::visibleSessionFeedbackIsProviderUsable($long, $this->answers(), true));
+        $this->assertTrue(AIService::visibleSessionFeedbackIsProviderUsable($long, $this->answers(), true));
 
         $invented = $this->feedback();
         $invented['overall_feedback'] .= ' The candidate earned a promotion at Google.';

@@ -518,7 +518,7 @@ class CohereFeedbackRepairRegressionTest extends TestCase
             array_keys(data_get($requests[3], 'response_format.schema.properties', []))
         );
         $this->assertStringContainsString(
-            'Every past action or result must appear only inside an exact saved quote',
+            'For overall_feedback, write one or two short sentences',
             data_get($requests[2], 'messages.1.content')
         );
         $this->assertSame(4096, data_get($requests[0], 'max_tokens'));

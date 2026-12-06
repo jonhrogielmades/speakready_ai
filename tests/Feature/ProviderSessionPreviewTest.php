@@ -87,7 +87,7 @@ class ProviderSessionPreviewTest extends TestCase
         );
     }
 
-    public function test_finish_queues_immediate_preview_before_a_short_delayed_full_review(): void
+    public function test_finish_queues_required_review_immediately_without_blocking_it_with_an_optional_preview(): void
     {
         [$session] = $this->completedSession();
         $session->forceFill(['status' => 'in_progress', 'feedback_status' => null])->save();
@@ -96,15 +96,8 @@ class ProviderSessionPreviewTest extends TestCase
             ->postJson(route('interview.finish'), ['session_id' => $session->id])
             ->assertStatus(202);
 
-        Queue::assertPushed(GenerateSessionProviderPreview::class, 1);
-        Queue::assertPushed(GenerateInterviewFeedback::class, fn ($job): bool =>
-            $job->delay instanceof \DateTimeInterface && $job->delay->getTimestamp() >= time() + 8
-        );
-        $types = array_keys(Queue::pushedJobs());
-        $this->assertTrue(
-            array_search(GenerateSessionProviderPreview::class, $types, true)
-            < array_search(GenerateInterviewFeedback::class, $types, true)
-        );
+        Queue::assertNotPushed(GenerateSessionProviderPreview::class);
+        Queue::assertPushed(GenerateInterviewFeedback::class, fn ($job): bool => $job->delay === null);
         Http::assertNothingSent();
     }
 

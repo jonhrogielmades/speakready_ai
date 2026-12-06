@@ -7033,7 +7033,6 @@ resetFinishReviewLoading();
 async function waitForProviderReviewToFinish() {
 const deadline = Date.now() + 600000;
 let failedChecks = 0;
-let checkCount = 0;
 while (Date.now() < deadline) {
 try {
 const response = await managedFetch(finishReviewStatusUrl, {
@@ -7060,7 +7059,7 @@ if (error.providerFailure) throw error;
 failedChecks += 1;
 if (failedChecks >= 3) throw new Error('Automatic AI review status checks stopped. Your answers are saved; please retry.');
 }
-await waitForFeedbackRetry(2000, checkCount++);
+await waitForFeedbackRetry(2000, 0);
 }
 throw new Error('The AI review is still processing. Your answers are saved; please retry later.');
 }

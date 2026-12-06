@@ -60,7 +60,7 @@ class GroqPreparedSummaryRegressionTest extends TestCase
                 && ! array_key_exists('reasoning_effort', $request->data())
                 && ($request->data()['max_completion_tokens'] ?? $request->data()['max_tokens'] ?? null) === 2048
                 && str_contains($prompt, 'For strengths, start with one short contiguous candidate_answer quote')
-                && str_contains($prompt, 'For overall_feedback, write one paragraph of 5 to 10 complete sentences')
+                && str_contains($prompt, 'For overall_feedback, write one or two short sentences')
                 && str_contains($prompt, 'candidate_answer is the only evidence of past actions and results')
                 && str_contains($prompt, '"candidate_answer":"'.$this->savedAnswer().'"')
                 && ! str_contains($prompt, '"answer_alignment":')
@@ -295,7 +295,7 @@ class GroqPreparedSummaryRegressionTest extends TestCase
         );
     }
 
-    public function test_summary_sentence_count_handles_exact_excerpts_with_periods_inside_quotes(): void
+    public function test_summary_accepts_concise_overall_feedback_with_exact_excerpts(): void
     {
         $answers = [[
             'id' => 1,
@@ -305,16 +305,13 @@ class GroqPreparedSummaryRegressionTest extends TestCase
         ]];
         $method = new \ReflectionMethod(AIService::class, 'sessionFeedbackValidationErrors');
         $summary = $this->validSummary();
-        $summary['overall_feedback'] = 'The question asked about handling a difficult customer. "I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team." "The customer received the item the next day and thanked us for the update." The result was that the customer received the item the next day. One unreported detail is that the candidate apologized for the delivery delay. Please explain that detail in a future answer if known.';
+        $summary['overall_feedback'] = 'The saved answer describes "I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team." A future answer could explain what the order-status check showed if known.';
 
-        $this->assertNotContains(
-            'session_feedback.overall_feedback must contain 5 to 10 complete sentences.',
-            $method->invoke(null, $summary, $answers, true)
-        );
+        $this->assertSame([], $method->invoke(null, $summary, $answers, true));
 
-        $summary['overall_feedback'] = 'The question asked about handling a difficult customer. "I listened to an upset customer." The answer states that the customer received the item. A future answer could explain what the order-status check showed.';
+        $summary['overall_feedback'] = 'The saved answer describes "I listened to an upset customer" and says the candidate resolved the issue.';
         $this->assertContains(
-            'session_feedback.overall_feedback must contain 5 to 10 complete sentences.',
+            'session_feedback.overall_feedback contains unsupported employer, tool, or outcome claims.',
             $method->invoke(null, $summary, $answers, true)
         );
     }
