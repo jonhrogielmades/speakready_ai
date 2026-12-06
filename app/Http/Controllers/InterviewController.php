@@ -3561,6 +3561,15 @@ return response()->json([
  'local' => 'local_evidence',
  default => 'ai_provider_validated',
  };
+ $overallFeedback = trim((string) ($sessionFeedback['overall_feedback'] ?? ''));
+ $providerKey = AIService::normalizeProviderKey($feedbackSource);
+ if ($overallFeedback !== '' && $providerKey !== ''
+ && ! in_array($providerKey, ['local', 'localmodel'], true)
+ && AIService::providerIsSupported($providerKey)
+ && ($reviewContext['session_feedback_source'] ?? 'ai_provider') === 'ai_provider') {
+ $summary['overall_feedback'] = $overallFeedback;
+ $summary['overall_feedback_source'] = 'ai_provider_validated';
+ }
 
  return $summary;
  }
@@ -6970,6 +6979,7 @@ return response()->json([
  false,
  [
  'require_provider_narratives' => true,
+ 'require_overall_feedback' => true,
  'allow_provider_completion' => true,
  'response_validator' => app(DetailedFeedbackReviewService::class)->providerResponseValidator($session),
  'timeout_seconds' => (int) RuntimeConfiguration::get('services.ai_feedback_finalization.timeout_seconds', 'AI_FEEDBACK_FINALIZATION_TIMEOUT', $defaultFinalizationTimeout),

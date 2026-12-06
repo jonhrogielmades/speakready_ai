@@ -229,6 +229,7 @@ class PreparedAnswerProviderReviewTest extends TestCase
         $evidence = 'I inspected the query plan, compared row estimates, and verified index usage';
         $validSummary = [
             'overall_summary' => 'The database query answer gave specific query plan and index usage steps. The next focus is explaining the final result of those checks.',
+            'overall_feedback' => $this->databaseOverallFeedback(),
             'strengths' => 'The answer names concrete steps such as "'.$evidence.'", which helps an interviewer understand the database query approach.',
             'weaknesses' => 'The database query answer does not state what the row estimate or index checks showed.',
             'improvement_suggestions' => 'Keep the query plan and index details, then add the true finding from those checks.',
@@ -278,6 +279,7 @@ class PreparedAnswerProviderReviewTest extends TestCase
         $evidence = 'I inspected the query plan, compared row estimates, and verified index usage';
         $summary = [
             'overall_summary' => 'The database query answer described query plan and index usage checks. The next focus is the final result of those checks.',
+            'overall_feedback' => $this->databaseOverallFeedback(),
             'strengths' => 'The answer says "'.$evidence.'", which shows the database query approach.',
             'weaknesses' => 'The database query answer does not state what the row estimate or index checks showed.',
             'improvement_suggestions' => 'Keep the query plan and index details, then add the true finding from those checks.',
@@ -361,6 +363,7 @@ class PreparedAnswerProviderReviewTest extends TestCase
         ];
         $summary = [
             'overall_summary' => 'The saved answer describes listening to an upset customer, apologizing for the delivery delay, checking the order status, and coordinating with the delivery team. It states that the customer received the item the next day and thanked us for the update.',
+            'overall_feedback' => $this->customerOverallFeedback(),
             'strengths' => 'The answer gives a specific sequence, including "'.$evidence.'". These actions directly address the difficult-customer question.',
             'weaknesses' => 'The answer does not say what the order-status check showed or what coordination with the delivery team involved.',
             'improvement_suggestions' => 'Keep the saved sequence of listening, apologizing, checking, and coordinating. If known, add what the order-status check showed.',
@@ -554,6 +557,7 @@ class PreparedAnswerProviderReviewTest extends TestCase
         ];
         $initialSummary = [
             'overall_summary' => 'You listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with the delivery team. The customer received the item the next day and thanked you for the update.',
+            'overall_feedback' => $this->customerOverallFeedback(),
             'strengths' => '“I listened to an upset customer, apologized for the delivery delay” directly fits the difficult-customer question because it names the customer situation and the delivery delay.',
             'weaknesses' => 'The answer does not state what the order-status check showed.',
             'improvement_suggestions' => 'In your next answer, explain whether you recall what the order-status check showed, if you know it.',
@@ -616,6 +620,16 @@ class PreparedAnswerProviderReviewTest extends TestCase
     private function answerText(): string
     {
         return 'I inspected the query plan, compared row estimates, and verified index usage before changing the query.';
+    }
+
+    private function databaseOverallFeedback(): string
+    {
+        return 'The saved database query answer says the candidate inspected the query plan, compared row estimates, and verified index usage. These are concrete checks described in the saved answer. The review can credit those stated database query steps. The answer does not say what the query plan or index checks showed. A future answer could add a true finding from those checks if the candidate knows it.';
+    }
+
+    private function customerOverallFeedback(): string
+    {
+        return 'The saved answer describes listening to an upset customer and apologizing for the delivery delay. It says the candidate checked the order status and coordinated with the delivery team. The customer received the item the next day and thanked us for the update. These are stated actions and an observed reaction. The answer does not say what the order-status check showed. A future answer could add that finding if the candidate knows it.';
     }
 
     private function answerPayload(InterviewAnswer $answer): array

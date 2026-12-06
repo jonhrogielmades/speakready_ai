@@ -101,12 +101,20 @@ class LocalFeedbackOverallReviewTest extends TestCase
     public function test_current_provider_summary_is_visible_while_stale_provider_summary_is_hidden(): void
     {
         [$user, $session, $answer] = $this->fixture();
+        $overallFeedback = 'Your saved answer describes diagnosing a slow database query by inspecting the query plan, comparing row estimates, and verifying index usage. '
+            .'Those checks show a structured approach to the performance problem. '
+            .'The response stays focused on the database developer task. '
+            .'It does not state what the query plan revealed. '
+            .'It also does not report a verified result after the checks. '
+            .'Without that result, the interviewer cannot tell whether the approach resolved the issue. '
+            .'In a future answer, connect these checks to a result you can verify if one is available.';
         InterviewSessionProviderPreview::create([
             'interview_session_id' => $session->id,
             'provider_key' => 'openai',
             'input_fingerprint' => app(ProviderSessionPreviewService::class)->inputFingerprint($session),
             'session_feedback' => [
                 'overall_summary' => 'Across the database query answer, the response used specific database query details. The next focus is to add the final result.',
+                'overall_feedback' => $overallFeedback,
                 'strengths' => 'The AI review used saved answer details such as "I inspected the query plan, compared row estimates, and verified index usage" to identify what worked.',
                 'weaknesses' => 'The database query answer could add the final result from the same work.',
                 'improvement_suggestions' => 'Keep the database query steps and add the outcome only if it is true.',
@@ -119,8 +127,10 @@ class LocalFeedbackOverallReviewTest extends TestCase
                 ->assertOk()
                 ->assertSee('AI provider session review')
                 ->assertSee('AI Feedback Review')
+                ->assertSee('<span>Overall Feedback</span>', false)
+                ->assertSee($overallFeedback)
                 ->assertDontSee('Local estimate')
-                ->assertSee('Across the database query answer, the response used specific database query details.')
+                ->assertDontSee('Across the database query answer, the response used specific database query details.')
                 ->assertDontSee('Overall Feedback Preview');
         }
 
@@ -131,7 +141,9 @@ class LocalFeedbackOverallReviewTest extends TestCase
         $this->actingAs($user)->get(route('user.review', $session))
             ->assertOk()
             ->assertDontSee('Overall Feedback Preview')
+            ->assertDontSee('<span>Overall Feedback</span>', false)
             ->assertSee('index statistics')
+            ->assertDontSee($overallFeedback)
             ->assertDontSee('Across the database query answer, the response used specific database query details.');
 
         Http::assertNothingSent();

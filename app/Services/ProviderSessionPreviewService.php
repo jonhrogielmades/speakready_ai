@@ -15,6 +15,7 @@ class ProviderSessionPreviewService
 {
     private const FIELDS = [
         'overall_summary',
+        'overall_feedback',
         'strengths',
         'weaknesses',
         'improvement_suggestions',
@@ -173,6 +174,6 @@ class ProviderSessionPreviewService
             $fields[$field] = trim($feedback[$field]);
         }
         $answersData = $answers->map(fn (InterviewAnswer $answer): array => $this->prepared->answerData($answer))->all();
-        return AIService::visibleSessionFeedbackIsProviderUsable($fields, $answersData) ? $fields : null;
+        return AIService::visibleSessionFeedbackIsProviderUsable($fields, $answersData, true) ? $fields : null;
     }
 }

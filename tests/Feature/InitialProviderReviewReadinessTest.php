@@ -112,6 +112,7 @@ class InitialProviderReviewReadinessTest extends TestCase
         $payload['per_question_feedback'][] = $this->payload($secondAnswer)['per_question_feedback'][0];
         $payload['session_feedback'] = [
             'overall_summary' => 'Across both database query answers, the candidate described inspecting query plans, row estimates, index usage, and staging latency. The next focus is a verified production result.',
+            'overall_feedback' => 'The saved answers describe query plan inspection, row estimates, and index usage. The saved text also says the candidate checked row scans and index usage and measured query latency in staging. These are database query checks stated across the interview. The saved text does not say what the plan and row-estimate checks showed. It says staging latency was measured to confirm the change. A future answer could explain the true findings from those checks if the candidate knows them.',
             'strengths' => 'Both saved answers gave concrete database query checks, including row estimates, index usage, row scans, and staging latency.',
             'weaknesses' => 'Neither database query answer reports a verified production result for the change.',
             'improvement_suggestions' => 'Keep the saved query plan and index checks, then add the production result only if it was observed.',
@@ -310,6 +311,7 @@ class InitialProviderReviewReadinessTest extends TestCase
             ]],
             'session_feedback' => [
                 'overall_summary' => 'Across the database query answer, the response used specific database query details. The next focus is to add the final result.',
+                'overall_feedback' => 'The saved database query answer says the candidate inspected the query plan, compared row estimates, and verified index usage. Those are concrete checks stated in the answer. The review can credit the described database query steps. The answer does not say what the query plan or index checks showed. A future answer could add a true finding from those checks if the candidate knows it.',
                 'strengths' => 'The AI review used saved answer details such as "'.$evidence.'" to identify what worked.',
                 'weaknesses' => 'The database query answer could add the final result from the same work.',
                 'improvement_suggestions' => 'Keep the database query steps and add the outcome only if it is true.',

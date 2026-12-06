@@ -928,6 +928,43 @@ class UserController extends Controller
  // Older saved reports may not have a status, and a verified report may have
  // become stale after an answer edit. These need a new review, not a failure.
  $needsReview = $reviewService->shouldRefreshWithProvider($sessionRecord);
+ if ($needsReview && ($savedStatus === 'verified'
+ || ($savedStatus === '' && $sessionRecord->feedback instanceof Feedback))) {
+ $claimToken = (string) Str::uuid();
+ $claimed = InterviewSession::query()->whereKey($sessionRecord->id)
+ ->where('user_id', Auth::id())
+ ->where('status', 'completed')
+ ->where('feedback_status', $sessionRecord->feedback_status)
+ ->update([
+ 'feedback_status' => 'pending',
+ 'feedback_failure_code' => null,
+ 'feedback_completed_at' => null,
+ 'feedback_processing_token' => $claimToken,
+ ]);
+ if ($claimed === 1) {
+ try {
+ GenerateInterviewFeedback::dispatch((int) $sessionRecord->id, (int) Auth::id());
+ } catch (\Throwable $error) {
+ InterviewSession::query()->whereKey($sessionRecord->id)
+ ->where('feedback_status', 'pending')
+ ->where('feedback_processing_token', $claimToken)
+ ->update([
+ 'feedback_status' => 'failed',
+ 'feedback_failure_code' => 'queue_dispatch_failed',
+ 'feedback_processing_token' => null,
+ ]);
+ Log::warning('Stale AI review could not be queued.', [
+ 'session_id' => $sessionRecord->id,
+ 'error_type' => $error::class,
+ ]);
+ }
+ }
+ $sessionRecord->refresh();
+ $needsReview = $reviewService->shouldRefreshWithProvider($sessionRecord);
+ $savedStatus = strtolower(trim((string) $sessionRecord->feedback_status));
+ $providerReviewStatus = in_array($savedStatus, ['pending', 'processing', 'verified', 'failed'], true)
+ ? $savedStatus : 'pending';
+ }
  $providerReviewStatus = $needsReview
  ? ($providerReviewStatus === 'verified' ? 'pending' : $providerReviewStatus)
  : 'verified';

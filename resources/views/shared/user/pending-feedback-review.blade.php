@@ -2,12 +2,13 @@
     $providerPreview = app(\App\Services\ProviderSessionPreviewService::class)->forSession($sessionRecord);
     $providerSummary = is_array($providerPreview['session_feedback'] ?? null)
         ? $providerPreview['session_feedback'] : null;
+    $overallFeedback = review_feedback_without_question_text(trim((string) ($providerSummary['overall_feedback'] ?? '')));
     $providerKey = \App\Services\AIService::normalizeProviderKey($providerPreview['provider_key'] ?? null);
     $providerNames = ['openai' => 'OpenAI', 'gemini' => 'Gemini', 'groq' => 'Groq', 'cohere' => 'Cohere'];
     $providerName = $providerNames[$providerKey] ?? ucfirst($providerKey);
 @endphp
 
-@if($providerSummary !== null)
+@if($providerSummary !== null && $overallFeedback !== '')
 <section class="review-quick-panel premium-panel animate-fade-up" aria-labelledby="pending-feedback-review-title" style="animation-delay:.1s;">
     <div class="review-quick-head">
         <div>
@@ -19,8 +20,8 @@
 
     <div class="review-quick-grid">
         <section class="review-quick-block review-quick-block-wide" aria-labelledby="pending-feedback-overall-title">
-            <div class="review-block-title" id="pending-feedback-overall-title"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i><span>Overall Answer Summary</span></div>
-            <p>{{ $providerSummary['overall_summary'] }}</p>
+            <div class="review-block-title" id="pending-feedback-overall-title"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i><span>Overall Feedback</span></div>
+            <p>{{ $overallFeedback }}</p>
         </section>
         <section class="review-quick-block" aria-labelledby="pending-feedback-strengths-title">
             <div class="review-block-title review-title-success" id="pending-feedback-strengths-title"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>Strengths</span></div>

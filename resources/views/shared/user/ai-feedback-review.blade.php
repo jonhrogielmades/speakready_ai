@@ -5,9 +5,12 @@
     $savedSummary = is_array($savedFeedback?->coaching_summary) ? $savedFeedback->coaching_summary : [];
     $reviewContext = (array) ($savedSummary['review_context'] ?? []);
     $providerKey = \App\Services\AIService::normalizeProviderKey($reviewContext['provider_key'] ?? null);
+    $overallFeedback = review_feedback_without_question_text(trim((string) ($savedSummary['overall_feedback'] ?? '')));
     $isProviderReport = ! ($providerReviewPending ?? true)
         && data_get($reviewContext, 'detailed_review_validation.status') === 'verified'
         && ($savedSummary['overall_summary_source'] ?? null) === 'ai_provider_validated'
+        && ($savedSummary['overall_feedback_source'] ?? null) === 'ai_provider_validated'
+        && $overallFeedback !== ''
         && ($reviewContext['provider_source'] ?? null) === 'ai_provider'
         && ($reviewContext['session_feedback_source'] ?? null) === 'ai_provider'
         && ! (bool) ($reviewContext['local_fallback'] ?? false)
@@ -17,7 +20,6 @@
 
     $providerNames = ['openai' => 'OpenAI', 'gemini' => 'Gemini', 'groq' => 'Groq', 'cohere' => 'Cohere'];
     $providerName = $providerNames[$providerKey] ?? ucfirst($providerKey);
-    $overallSummary = review_feedback_without_question_text(trim((string) ($savedSummary['overall_summary'] ?? '')));
     $strengths = review_feedback_without_question_text(trim((string) ($savedFeedback?->strengths ?? '')));
     $weaknesses = review_feedback_without_question_text(trim((string) ($savedFeedback?->weaknesses ?? '')));
     $suggestions = review_feedback_without_question_text(trim((string) ($savedFeedback?->improvement_suggestions ?? '')));
@@ -82,8 +84,8 @@
 
     <div class="review-quick-grid">
         <section class="review-quick-block review-quick-block-wide" aria-labelledby="ai-feedback-overall-title">
-            <div class="review-block-title" id="ai-feedback-overall-title"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i><span>All Answer Review Summary</span></div>
-            <p>{{ $overallSummary !== '' ? $overallSummary : 'The provider did not supply a usable summary.' }}</p>
+            <div class="review-block-title" id="ai-feedback-overall-title"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i><span>Overall Feedback</span></div>
+            <p>{{ $overallFeedback }}</p>
         </section>
 
         @if($scoreBreakdown !== [])

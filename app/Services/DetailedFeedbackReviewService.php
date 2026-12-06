@@ -58,13 +58,13 @@ class DetailedFeedbackReviewService
  $preparedItems,
  45,
  fn (array $candidate, string $candidateProvider): bool =>
- ($this->providerFeedbackValidation($answers, $candidate, $candidateProvider)['status'] ?? null) === 'verified',
+ ($this->providerFeedbackValidation($answers, $candidate, $candidateProvider, ! (bool) $session->game_level_id)['status'] ?? null) === 'verified',
  null,
  'feedback_generation',
  app(ProviderSessionPreviewService::class)->forSession($session)
  );
  $providerKey = AIService::normalizeProviderKey($feedback['_provider_key'] ?? null);
- $validation = $this->providerFeedbackValidation($answers, $feedback, $providerKey);
+ $validation = $this->providerFeedbackValidation($answers, $feedback, $providerKey, ! (bool) $session->game_level_id);
  if (($validation['status'] ?? null) !== 'verified') {
  throw new \RuntimeException('Prepared provider review failed the final saved-answer safeguards.');
  }
@@ -117,10 +117,11 @@ class DetailedFeedbackReviewService
  $sessionData = $this->sessionData($session);
  $answersData = $this->answersData($answers);
  $runtimeOptions = $this->reviewRefreshRuntimeOptions($deadlineSeconds);
+$runtimeOptions['require_overall_feedback'] = ! (bool) $session->game_level_id;
  // Keep the final evidence gate inside the provider cascade so a rejected
  // OpenAI review can be corrected or replaced by the next configured API.
  $runtimeOptions['response_validator'] = fn (array $candidate, string $candidateProvider): bool =>
- ($this->providerFeedbackValidation($answers, $candidate, $candidateProvider)['status'] ?? null) === 'verified';
+ ($this->providerFeedbackValidation($answers, $candidate, $candidateProvider, ! (bool) $session->game_level_id)['status'] ?? null) === 'verified';
 
  try {
  $feedback = AIService::generateFeedback(
@@ -168,7 +169,7 @@ class DetailedFeedbackReviewService
  return false;
  }
 
- $validation = $this->providerFeedbackValidation($answers, $feedback, $providerKey);
+ $validation = $this->providerFeedbackValidation($answers, $feedback, $providerKey, ! (bool) $session->game_level_id);
  if (($validation['status']?? null) !== 'verified') {
  Log::warning('Detailed review API response failed the final reliability gate; keeping saved feedback.', [
  'session_id' => $session->id,
@@ -296,7 +297,7 @@ class DetailedFeedbackReviewService
  {
  $answers = $this->originalAnswersQuery($session)->get();
  return fn (array $feedback, string $provider): bool =>
- ($this->providerFeedbackValidation($answers, $feedback, $provider)['status'] ?? null) === 'verified';
+ ($this->providerFeedbackValidation($answers, $feedback, $provider, ! (bool) $session->game_level_id)['status'] ?? null) === 'verified';
  }
 
  public function providerAnswerInputs(Collection $answers): array
@@ -318,7 +319,7 @@ class DetailedFeedbackReviewService
  throw new \RuntimeException('Interview inputs changed before the generated review could be saved.');
  }
  $provider = AIService::normalizeProviderKey($feedback['_provider_key'] ?? null);
- $validation = $this->providerFeedbackValidation($answers, $feedback, $provider);
+ $validation = $this->providerFeedbackValidation($answers, $feedback, $provider, ! (bool) $session->game_level_id);
  if (($validation['status'] ?? null) !== 'verified') {
  throw new \RuntimeException('The generated interview review did not pass all saved-answer checks.');
  }
@@ -543,6 +544,14 @@ class DetailedFeedbackReviewService
  ? 'local_evidence_validated'
  : 'ai_provider_validated';
  }
+ $overallFeedback = trim((string) ($sessionFeedback['overall_feedback'] ?? ''));
+ if ($overallFeedback !== ''
+ && ($reviewContext['provider_source'] ?? null) === 'ai_provider'
+ && ($reviewContext['session_feedback_source'] ?? 'ai_provider') === 'ai_provider'
+ && ! in_array('overall_feedback', (array) ($reviewContext['session_feedback_repaired_fields'] ?? []), true)) {
+ $summary['overall_feedback'] = $overallFeedback;
+ $summary['overall_feedback_source'] = 'ai_provider_validated';
+ }
 
  return $summary;
  }
@@ -581,7 +590,7 @@ class DetailedFeedbackReviewService
  ];
  }
 
- private function providerFeedbackValidation(Collection $answers, array $feedback, string $providerKey): array
+ private function providerFeedbackValidation(Collection $answers, array $feedback, string $providerKey, bool $requireOverallFeedback = false): array
  {
  $expectedIds = $answers
  ->filter(fn ($answer): bool => $answer instanceof InterviewAnswer)
@@ -747,7 +756,7 @@ class DetailedFeedbackReviewService
  && $this->scoreValue($contextQuality['reliability_percent']) === $this->scoreValue($aggregateQuality['reliability_percent']?? -1),
  'review_context_coverage_complete' => (int) data_get($reviewContext, 'coverage.answer_count', -1) === count($expectedIds)
  && (int) data_get($reviewContext, 'coverage.provider_validated_count', -1) === count($expectedIds),
- 'session_feedback_usable' => AIService::visibleSessionFeedbackIsProviderUsable($sessionFeedback, $answersData),
+ 'session_feedback_usable' => AIService::visibleSessionFeedbackIsProviderUsable($sessionFeedback, $answersData, $requireOverallFeedback),
  ];
  $failedChecks = array_keys(array_filter($checks, fn (bool $passed): bool => ! $passed));
 
@@ -956,12 +965,17 @@ class DetailedFeedbackReviewService
  return true;
  }
 
+ if (! $session->game_level_id && data_get($summary, 'overall_feedback_source') !== 'ai_provider_validated') {
+ return true;
+ }
+
  return ! AIService::visibleSessionFeedbackIsProviderUsable([
  'overall_summary' => data_get($summary, 'overall_summary', ''),
+ 'overall_feedback' => data_get($summary, 'overall_feedback', ''),
  'strengths' => $session->feedback->strengths,
  'weaknesses' => $session->feedback->weaknesses,
  'improvement_suggestions' => $session->feedback->improvement_suggestions,
- ], $this->answersData($this->originalAnswers($session)));
+ ], $this->answersData($this->originalAnswers($session)), ! (bool) $session->game_level_id);
  }
 
  private function isApiProviderKey(?string $provider): bool

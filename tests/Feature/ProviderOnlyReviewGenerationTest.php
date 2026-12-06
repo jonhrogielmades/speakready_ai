@@ -152,6 +152,29 @@ class ProviderOnlyReviewGenerationTest extends TestCase
         $this->generate($answer);
     }
 
+    public function test_complete_interview_requires_provider_written_overall_feedback(): void
+    {
+        $answer = $this->answer();
+        $payload = $this->payload($answer);
+        Http::fake(Http::response($this->openAiResponse($payload)));
+
+        $this->expectException(AiFeedbackProviderFailureException::class);
+        $this->generate($answer, true, 'openai', ['require_overall_feedback' => true]);
+    }
+
+    public function test_complete_interview_preserves_valid_provider_overall_feedback(): void
+    {
+        $answer = $this->answer();
+        $payload = $this->payload($answer);
+        $payload['session_feedback']['overall_feedback'] = 'The saved database query answer says the candidate inspected the query plan, compared row estimates, and verified index usage. These are concrete checks described in the saved answer. The review can credit those stated database query steps. The answer does not say what the query plan or index checks showed. A future answer could add a true finding from those checks if the candidate knows it.';
+        Http::fake(Http::response($this->openAiResponse($payload)));
+
+        $review = $this->generate($answer, true, 'openai', ['require_overall_feedback' => true]);
+        $this->assertSame($payload['session_feedback']['overall_feedback'], $review['session_feedback']['overall_feedback']);
+        Http::assertSent(fn ($request): bool => in_array('overall_feedback',
+            (array) data_get($request->data(), 'response_format.json_schema.schema.properties.session_feedback.required'), true));
+    }
+
     public function test_strict_review_fails_over_to_another_api_provider(): void
     {
         $answer = $this->answer();

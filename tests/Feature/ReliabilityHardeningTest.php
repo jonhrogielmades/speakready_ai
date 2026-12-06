@@ -1958,7 +1958,7 @@ class ReliabilityHardeningTest extends TestCase
  ->get(route('user.review', $session))
  ->assertOk()
  ->assertSee('AI Feedback Review')
- ->assertSee('All Answer Review Summary')
+ ->assertSee('Overall Feedback')
  ->assertSee('Strengths')
  ->assertSee('Weaknesses')
  ->assertSee('Feedback')
@@ -2354,7 +2354,7 @@ class ReliabilityHardeningTest extends TestCase
  $this->actingAs($user)
  ->get(route('user.review', $session))
  ->assertOk()
- ->assertSee('All Answer Review Summary')
+ ->assertSee('Overall Feedback')
  ->assertSee('Strengths')
  ->assertSee('Weaknesses')
  ->assertSee('AI review used saved answer details')
@@ -3168,6 +3168,30 @@ class ReliabilityHardeningTest extends TestCase
  ->flatMap(fn (array $item): array => $item['evidence_quotes']?? [])
  ->filter()
  ->first();
+ $substantiveDetails = collect($transcript)
+ ->map(fn (array $answer): string => trim((string) ($answer['candidate_answer'] ?? $answer['answer'] ?? '')))
+ ->filter(fn (string $answer): bool => str_word_count($answer) >= 10 && strcasecmp($answer, '(Skipped or no answer)') !== 0)
+ ->map(fn (string $answer): string => $this->feedbackSpecificTerms($answer, ''))
+ ->filter(fn (string $detail): bool => $detail !== 'the saved details')
+ ->unique()
+ ->take(3)
+ ->values()
+ ->all();
+ $overallFeedback = $substantiveDetails !== []
+ ? 'Across the saved answers, the recorded details include '.implode(', ', $substantiveDetails).'. '
+ .'Those details give the interviewer a concrete account of what the candidate described. '
+ .'The responses show actions or observations that can be checked against the saved text. '
+ .'They do not prove any outcome that the candidate did not state. '
+ .'The strongest supported feedback concerns the specific approach described in those details. '
+ .'Where a result is missing, the review should leave that result unknown. '
+ .'Future answers can connect the stated actions to a verified result if one is available.'
+ : 'The saved answers have too little detail to support a review. '
+ .'The responses do not provide enough supported actions to judge a method. '
+ .'They also do not establish a result that can be checked. '
+ .'Any stronger conclusion about performance would go beyond the saved text. '
+ .'The review should therefore treat the answer evidence as limited. '
+ .'A future answer can state one real action that addresses the question. '
+ .'It can then add a verified result if one is known.';
 
  return Http::response([
  'choices' => [[
@@ -3177,6 +3201,7 @@ class ReliabilityHardeningTest extends TestCase
  'per_question_feedback' => $items,
  'session_feedback' => [
  'overall_summary' => $firstQuote? 'Across the saved answers, the AI review used details such as "'.$firstQuote.'" to identify what worked. The next focus is to add clearer results or missing details from the same saved answers.': 'Across the saved answers, there was too little answer detail to name a clear strength. The next focus is to answer each question directly with one true detail.',
+ 'overall_feedback' => $overallFeedback,
  'strengths' => $firstQuote? 'The AI review used saved answer details such as "'.$firstQuote.'" to identify what worked.': 'The AI review found too little answer detail to name a clear strength.',
  'weaknesses' => $firstQuote? 'The saved detail "'.$firstQuote.'" could add a clearer final result.': 'Some responses need a clearer result or missing detail from the same saved answer.',
  'improvement_suggestions' => $firstQuote? 'Keep the saved detail "'.$firstQuote.'" and add the final result only when it is true.': 'Keep each answer direct, remove repeated wording, and add the final result only when it is true.',

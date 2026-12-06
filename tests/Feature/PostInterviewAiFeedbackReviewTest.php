@@ -19,6 +19,14 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
 {
     use RefreshDatabase;
 
+    private const OVERALL_FEEDBACK = 'Your saved answer describes diagnosing a slow database query by inspecting the query plan, comparing row estimates, and verifying index usage. '
+        .'Those checks show a structured approach to the performance problem. '
+        .'The response stays focused on the database developer task. '
+        .'It does not state what the query plan revealed. '
+        .'It also does not report a verified result after the checks. '
+        .'Without that result, the interviewer cannot tell whether the approach resolved the issue. '
+        .'In a future answer, connect these checks to a result you can verify if one is available.';
+
     private array $originalEnv = [];
 
     protected function setUp(): void
@@ -146,6 +154,9 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
         $this->app->call([new GenerateInterviewFeedback($session->id, $user->id), 'handle']);
 
         $this->assertSame('verified', $session->fresh()->feedback_status);
+        $savedFeedback = Feedback::where('interview_session_id', $session->id)->firstOrFail();
+        $this->assertSame(self::OVERALL_FEEDBACK, data_get($savedFeedback->coaching_summary, 'overall_feedback'));
+        $this->assertSame('ai_provider_validated', data_get($savedFeedback->coaching_summary, 'overall_feedback_source'));
 
         foreach (['desktop', 'mobile'] as $device) {
             $response = $this->actingAs($user)
@@ -158,8 +169,23 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
                 ->assertSee('AI Feedback Review')
                 ->assertSee('Overall Review')
                 ->assertDontSee('Local feedback preview')
-                ->assertSee('Across the database query answer, the response used specific database query details.');
+                ->assertSee(self::OVERALL_FEEDBACK);
+            $this->assertSame(1, substr_count($response->getContent(), '<span>Overall Feedback</span>'));
+            $this->assertSame(1, preg_match('/<section\b[^>]*aria-labelledby="ai-feedback-overall-title"[^>]*>(.*?)<\/section>/s', $response->getContent(), $overallSection));
+            $this->assertStringContainsString(self::OVERALL_FEEDBACK, $overallSection[0]);
+            $this->assertStringNotContainsString('Across the database query answer, the response used specific database query details.', $overallSection[0]);
         }
+
+        $staleSummary = $savedFeedback->coaching_summary;
+        unset($staleSummary['overall_feedback']);
+        $savedFeedback->update(['coaching_summary' => $staleSummary]);
+        $statusResponse = $this->actingAs($user)->getJson(route('user.review.status', $session))->assertOk()
+            ->assertJsonPath('review_ready', false);
+        $this->assertLessThan(100, (int) $statusResponse->json('progress_percent'));
+        $this->actingAs($user)->get(route('user.review', $session))->assertOk()
+            ->assertDontSee('id="ai-feedback-overall-title"', false)
+            ->assertDontSee(self::OVERALL_FEEDBACK);
+        Queue::assertPushed(GenerateInterviewFeedback::class, 2);
 
         Http::assertSentCount(1);
     }
@@ -298,6 +324,7 @@ class PostInterviewAiFeedbackReviewTest extends TestCase
             ]],
             'session_feedback' => [
                 'overall_summary' => 'Across the database query answer, the response used specific database query details. The next focus is to add the final result.',
+                'overall_feedback' => self::OVERALL_FEEDBACK,
                 'strengths' => 'The AI review used saved answer details such as "'.$evidence.'" to identify what worked.',
                 'weaknesses' => 'The database query answer could add the final result from the same work.',
                 'improvement_suggestions' => 'Keep the database query steps and add the outcome only if it is true.',

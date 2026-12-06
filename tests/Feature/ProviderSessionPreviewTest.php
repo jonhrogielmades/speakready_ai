@@ -232,6 +232,7 @@ class ProviderSessionPreviewTest extends TestCase
     {
         return [
             'overall_summary' => 'The database query answer gave specific query plan and index usage steps. The next focus is explaining the final result of those checks.',
+            'overall_feedback' => 'The saved database query answer says the candidate inspected the query plan, compared row estimates, and verified index usage. These are concrete checks described in the saved answer. The review can credit those stated database query steps. The answer does not say what the query plan or index checks showed. A future answer could add a true finding from those checks if the candidate knows it.',
             'strengths' => 'The answer names concrete steps such as "I inspected the query plan, compared row estimates, and verified index usage", which helps an interviewer understand the database query approach.',
             'weaknesses' => 'The database query answer does not state what the row estimate or index checks showed.',
             'improvement_suggestions' => 'Keep the query plan and index details, then add the true finding from those checks.',

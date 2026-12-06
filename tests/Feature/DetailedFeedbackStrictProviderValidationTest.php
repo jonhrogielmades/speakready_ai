@@ -861,6 +861,7 @@ class DetailedFeedbackStrictProviderValidationTest extends TestCase
             ]],
             'session_feedback' => [
                 'overall_summary' => 'The support handoff answer explains the checklist update and final supervisor check. The next focus is the true effect of that process change.',
+                'overall_feedback' => 'The saved support handoff answer says the candidate mapped the issue and documented missed approvals. It also says the candidate coordinated a checklist update. The candidate confirmed the final handoff result with a supervisor. These details show the process steps described in the answer. The answer does not say what effect the checklist update had on the team or customer. A future interview answer could add that effect if the candidate knows it.',
                 'strengths' => 'The answer describes documenting missed approvals and coordinating the checklist update.',
                 'weaknesses' => 'The support handoff result does not yet show the effect on the team or customer.',
                 'improvement_suggestions' => 'Add the true effect of the checklist update on the support handoff.',
