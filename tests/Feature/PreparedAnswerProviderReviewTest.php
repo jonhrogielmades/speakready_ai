@@ -499,6 +499,91 @@ class PreparedAnswerProviderReviewTest extends TestCase
         $this->assertTrue($method->invoke(null, 'The candidate handled the customer situation perfectly.', [$answer]));
     }
 
+    public function test_session_summary_preserves_who_the_customer_thanked(): void
+    {
+        $saved = [
+            'answer' => 'I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team. The customer received the item the next day and thanked us for the update.',
+            'question' => 'Tell me about a time you handled a difficult customer.',
+        ];
+        $method = new \ReflectionMethod(AIService::class, 'sessionFeedbackHasUnsupportedSpecificClaims');
+
+        $this->assertFalse($method->invoke(null, 'The customer received the item the next day and thanked us for the update.', [$saved]));
+        $this->assertFalse($method->invoke(null, 'The customer received the item and thanked the team for the update.', [$saved]));
+        $this->assertTrue($method->invoke(null, 'The customer received the item the next day and thanked you for the update.', [$saved]));
+        $this->assertTrue($method->invoke(null, 'The answer says the customer thanked us, and the customer thanked you for the update.', [$saved]));
+        $this->assertTrue($method->invoke(null, 'The customer thanked you; what should you add next?', [$saved]));
+        $this->assertTrue($method->invoke(null, 'The customer thanked you; explain whether the customer thanked us.', [$saved]));
+        $this->assertTrue($method->invoke(null, 'In your next answer, explain whether you followed up after the customer thanked you.', [$saved]));
+        $this->assertFalse($method->invoke(null, 'Did the customer thank you for the update?', [$saved]));
+        $recipientCheck = new \ReflectionMethod(AIService::class, 'feedbackChangesReportedThankRecipient');
+        $this->assertFalse($recipientCheck->invoke(null, 'Thank you for sharing the saved customer example.', $saved['answer']));
+
+        $individual = ['answer' => 'The customer thanked me for the update.', 'question' => $saved['question']];
+        $this->assertFalse($method->invoke(null, 'The customer thanked you for the update.', [$individual]));
+        $this->assertTrue($method->invoke(null, 'The customer thanked us for the update.', [$individual]));
+    }
+
+    public function test_prepared_customer_summary_corrects_only_the_changed_thank_recipient(): void
+    {
+        $saved = 'I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team. The customer received the item the next day and thanked us for the update.';
+        $question = 'Tell me about a time you handled a difficult customer.';
+        $evidence = 'I listened to an upset customer, apologized for the delivery delay, checked the order status';
+        $sessionData = ['target_position' => 'Customer Service Representative', 'difficulty' => 'Medium', 'target_language' => 'en'];
+        $answer = ['id' => 1, 'question' => $question, 'question_type' => 'Behavioral', 'answer' => $saved,
+            'is_skipped' => false, 'expected_guide' => 'Explain the situation, your action, and result.'];
+        $item = [
+            'id' => 1, 'score' => 82, 'clarity_score' => 82, 'relevance_score' => 86,
+            'grammar_score' => 82, 'professionalism_score' => 82,
+            'star_applicable' => true, 'star_method_score' => 75,
+            'evidence_quotes' => [$evidence], 'question_focus' => $question,
+            'answer_alignment' => 'directly_addressed', 'missing_criteria' => [],
+            'ai_feedback' => 'The answer addresses handling a difficult customer through the exact action "'.$evidence.'". It also states that the customer received the item the next day and thanked us for the update. Add what the order-status check showed if you know it.',
+            'better_sample_answer' => 'I listened to an upset customer and apologized for the delivery delay. I checked the order status and coordinated with our delivery team. The customer received the item the next day and thanked us for the update.',
+            'follow_up_question' => 'What did the order-status check show?',
+            'coaching' => [
+                'keep' => 'Keep the detail "'.$evidence.'" in the customer example.',
+                'improve' => 'Add what the order-status check showed if you know it.',
+                'impact' => 'The answer does not say what the order-status check showed, so the interviewer cannot see how that check informed the next step.',
+                'next_try' => 'Retell the same customer example and add the true order-status detail if you know it.',
+                'next_attempt_steps' => [
+                    'State that you listened to an upset customer and apologized for the delivery delay.',
+                    'Explain what the order-status check showed if you know it.',
+                ],
+                'success_check' => 'A stronger retry keeps the saved actions and adds only a true detail about the order-status check.',
+            ],
+        ];
+        $initialSummary = [
+            'overall_summary' => 'You listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with the delivery team. The customer received the item the next day and thanked you for the update.',
+            'strengths' => '“I listened to an upset customer, apologized for the delivery delay” directly fits the difficult-customer question because it names the customer situation and the delivery delay.',
+            'weaknesses' => 'The answer does not state what the order-status check showed.',
+            'improvement_suggestions' => 'In your next answer, explain whether you recall what the order-status check showed, if you know it.',
+        ];
+        $correctedOverall = str_replace('thanked you', 'thanked us', $initialSummary['overall_summary']);
+        Http::fakeSequence()
+            ->push($this->openAiResponse(['per_question_feedback' => [$item]]))
+            ->push($this->openAiResponse(['session_feedback' => $initialSummary]))
+            ->push($this->openAiResponse(['overall_summary' => $correctedOverall]));
+
+        $prepared = AIService::generateFeedback($sessionData, [$answer], 'openai', true, false, [
+            'require_provider_narratives' => true, 'answer_only_completion' => true,
+            'max_attempts' => 1, 'http_attempts' => 1,
+        ]);
+        $preparedItem = $prepared['per_question_feedback'][0];
+        $preparedItem['_prepared_provider_key'] = 'openai';
+        $review = AIService::generatePreparedReviewSummary($sessionData, [$answer], [$preparedItem], 30);
+
+        $this->assertTrue($review['_strict_validation_passed']);
+        $this->assertSame('openai', $review['_provider_key']);
+        $this->assertSame($correctedOverall, $review['session_feedback']['overall_summary']);
+        $this->assertSame($initialSummary['weaknesses'], $review['session_feedback']['weaknesses']);
+        $this->assertSame([], (new \ReflectionMethod(AIService::class, 'sessionFeedbackValidationErrors'))
+            ->invoke(null, $review['session_feedback'], [$answer]));
+        Http::assertSentCount(3);
+        Http::assertSent(fn ($request): bool =>
+            data_get($request->data(), 'response_format.json_schema.name') === 'interview_session_feedback_correction'
+            && data_get($request->data(), 'response_format.json_schema.schema.required') === ['overall_summary']);
+    }
+
     private function fixture(): array
     {
         $user = User::factory()->create(['status' => 'active', 'is_admin' => false]);

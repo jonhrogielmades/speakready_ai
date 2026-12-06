@@ -1112,6 +1112,39 @@ class WeightedReadinessScoringTest extends TestCase
         $this->assertStringContainsString('query plan', $normalized['session_feedback']['strengths']);
     }
 
+    public function test_session_weaknesses_accept_a_missing_detail_named_with_a_hyphenated_saved_phrase(): void
+    {
+        $answer = [
+            'id' => 1,
+            'question_type' => 'behavioral',
+            'question' => 'Tell me about a time you handled a difficult customer.',
+            'expected_guide' => 'Explain the situation, your action, and result.',
+            'answer' => 'I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team. The customer received the item the next day and thanked us for the update.',
+        ];
+        $summary = [
+            'overall_summary' => 'The candidate listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with the delivery team. The customer received the item the next day and thanked us for the update.',
+            'strengths' => 'The excerpt "I listened to an upset customer" directly addresses the difficult-customer question.',
+            'weaknesses' => '',
+            'improvement_suggestions' => 'In your next answer, explain what the order-status check showed if you know it.',
+        ];
+
+        foreach ([
+            'The answer does not state what the order-status check showed.',
+            'If you recall, add what the order-status check showed; the answer does not state that finding.',
+        ] as $groundedWeakness) {
+            $summary['weaknesses'] = $groundedWeakness;
+            $this->assertTrue($this->invokePrivate('sessionFeedbackReferencesAnswers', [$groundedWeakness, [$answer], 1]));
+            $this->assertSame([], $this->invokePrivate('sessionFeedbackValidationErrors', [$summary, [$answer]]));
+        }
+
+        foreach ([
+            'The answer could include more detail.',
+            'The answer does not state the pediatric dosage finding.',
+        ] as $ungroundedWeakness) {
+            $this->assertFalse($this->invokePrivate('sessionFeedbackReferencesAnswers', [$ungroundedWeakness, [$answer], 1]));
+        }
+    }
+
     public function test_session_summary_allows_exact_quote_to_explain_question_focus_without_allowing_invented_follow_up(): void
     {
         $answer = [
@@ -1148,7 +1181,7 @@ class WeightedReadinessScoringTest extends TestCase
             'overall_summary' => 'The candidate listened to an upset customer, apologized for the delivery delay, checked the order status, and the customer received the item the next day and thanked us.',
             'strengths' => '“I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team.” This directly answers how you handled the difficult customer by describing your actions.',
             'weaknesses' => 'The answer does not describe the customer\'s reaction beyond thanking us, leaving an optional detail about whether the issue was fully resolved.',
-            'improvement_suggestions' => 'In your next answer, explain whether you followed up after the customer thanked you.',
+            'improvement_suggestions' => 'In your next answer, explain whether you followed up after the customer thanked us.',
         ], [$answer]]));
 
         foreach ([
@@ -1159,7 +1192,7 @@ class WeightedReadinessScoringTest extends TestCase
                 'overall_summary' => 'The candidate listened to an upset customer, apologized for the delivery delay, checked the order status, and the customer received the item the next day and thanked us.',
                 'strengths' => $groundedStrength,
                 'weaknesses' => 'The answer does not describe the customer\'s reaction beyond thanking us, leaving an optional detail about whether the issue was fully resolved.',
-                'improvement_suggestions' => 'In your next answer, explain whether you followed up after the customer thanked you.',
+                'improvement_suggestions' => 'In your next answer, explain whether you followed up after the customer thanked us.',
             ], [$answer]]));
         }
 
