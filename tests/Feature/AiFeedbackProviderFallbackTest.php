@@ -1291,6 +1291,90 @@ class AiFeedbackProviderFallbackTest extends TestCase
         $this->assertTrue($feedback['_strict_validation_passed']);
         $this->assertFalse($feedback['_repair_applied']);
         $this->assertSame('ai_evidence_validated', data_get($feedback, 'per_question_feedback.0.evaluation_source'));
+        Http::assertSent(fn ($request): bool => ! array_key_exists('thinking', $request->data()));
+    }
+
+    public function test_command_a_plus_answer_feedback_limits_thinking_to_leave_room_for_json(): void
+    {
+        foreach ([
+            'COHERE_API_KEY' => 'cohere_test_token',
+            'COHERE_API_URL' => 'https://api.cohere.com',
+            'COHERE_MODEL' => 'command-a-plus-05-2026',
+            'AI_LIVE_TESTS' => 'false',
+        ] as $key => $value) {
+            $this->setEnvValue($key, $value);
+        }
+
+        $answer = [
+            'id' => 74,
+            'question_type' => 'Technical',
+            'question' => 'How would you diagnose a slow database query?',
+            'answer' => 'I inspected the query plan, compared row estimates, and verified index usage before changing the query.',
+        ];
+        $payload = json_encode($this->validFeedbackPayload($answer));
+        Http::fake(Http::response([
+            'finish_reason' => 'COMPLETE',
+            'message' => ['content' => [['type' => 'text', 'text' => $payload]]],
+        ]));
+
+        $feedback = AIService::generateFeedback(
+            ['target_position' => 'Database Developer', 'difficulty' => 'Medium'],
+            [$answer],
+            'cohere',
+            true,
+            false,
+            [
+                'require_provider_narratives' => true,
+                'answer_only_completion' => true,
+                'max_attempts' => 1,
+                'http_attempts' => 1,
+            ]
+        );
+
+        $this->assertSame('cohere', $feedback['_provider_key']);
+        $this->assertSame(true, data_get($feedback, 'per_question_feedback.0.provider_narratives_verified'));
+        Http::assertSent(fn ($request): bool => data_get($request->data(), 'max_tokens') === 4096
+            && data_get($request->data(), 'thinking.token_budget') === 512);
+    }
+
+    public function test_cohere_does_not_accept_max_tokens_completion_as_valid_feedback(): void
+    {
+        foreach ([
+            'COHERE_API_KEY' => 'cohere_test_token',
+            'COHERE_API_URL' => 'https://api.cohere.com',
+            'COHERE_MODEL' => 'command-a-plus-05-2026',
+            'AI_LIVE_TESTS' => 'false',
+        ] as $key => $value) {
+            $this->setEnvValue($key, $value);
+        }
+
+        $answer = [
+            'id' => 75,
+            'question_type' => 'Technical',
+            'question' => 'How would you diagnose a slow database query?',
+            'answer' => 'I inspected the query plan, compared row estimates, and verified index usage before changing the query.',
+        ];
+        $payload = json_encode($this->validFeedbackPayload($answer));
+
+        Http::fake(Http::response([
+            'finish_reason' => 'MAX_TOKENS',
+            'message' => ['content' => [['type' => 'text', 'text' => $payload]]],
+        ]));
+
+        $this->expectException(\App\Exceptions\AiFeedbackProviderFailureException::class);
+        AIService::generateFeedback(
+            ['target_position' => 'Database Developer', 'difficulty' => 'Medium'],
+            [$answer],
+            'cohere',
+            true,
+            false,
+            [
+                'require_provider_narratives' => true,
+                'answer_only_completion' => true,
+                'max_attempts' => 1,
+                'http_attempts' => 1,
+            ]
+        );
     }
 
     #[DataProvider('uncleanOpenAiCompletionProvider')]

@@ -546,6 +546,39 @@ class WeightedReadinessScoringTest extends TestCase
         ]));
     }
 
+    public function test_smoke_feedback_accepts_word_exact_quotes_and_conditional_steps_without_invented_claims(): void
+    {
+        $answer = [
+            'id' => 8004,
+            'question' => 'Tell me about a time you handled a difficult customer.',
+            'question_type' => 'Behavioral',
+            'answer' => 'I listened to an upset customer, apologized for the delivery delay, checked the order status, and coordinated with our delivery team. The customer received the item the next day and thanked us for the update.',
+        ];
+
+        foreach ([
+            'The answer directly addresses the difficult-customer question. You wrote, “I listened to an upset customer, apologized for the delivery delay.” This gives the interviewer concrete actions from your answer. A useful next detail is what “checked the order status” involved, if another step occurred.',
+            'You accurately stated that you listened to an upset customer.',
+            'Confirm whether you checked the order status.',
+        ] as $groundedText) {
+            $this->assertFalse($this->invokePrivate('providerVisibleTextHasUnsupportedSpecificClaims', [
+                $groundedText,
+                $answer,
+            ]));
+        }
+
+        foreach ([
+            'The customer received the item the next day and thanked you, but the coordination itself remains unclear.',
+            'This shows the candidate engaged with the customer.',
+            'You accurately stated that you resolved the customer issue.',
+            'Confirm that you resolved the customer issue.',
+        ] as $unsupportedText) {
+            $this->assertTrue($this->invokePrivate('providerVisibleTextHasUnsupportedSpecificClaims', [
+                $unsupportedText,
+                $answer,
+            ]));
+        }
+    }
+
     public function test_clause_level_grounding_rejects_novel_personal_facts_but_allows_explicit_coaching(): void
     {
         $answer = [

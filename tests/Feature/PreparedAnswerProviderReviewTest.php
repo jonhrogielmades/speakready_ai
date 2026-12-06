@@ -137,7 +137,7 @@ class PreparedAnswerProviderReviewTest extends TestCase
             ->push($this->openAiResponse([
                 'ai_feedback' => $valid['per_question_feedback'][0]['ai_feedback'],
                 'follow_up_question' => $valid['per_question_feedback'][0]['follow_up_question'],
-                'coaching' => $valid['per_question_feedback'][0]['coaching'],
+                'coaching' => ['impact' => $valid['per_question_feedback'][0]['coaching']['impact']],
             ]));
 
         $this->app->call([new GenerateAnswerProviderFeedback($session->id, $answer->id), 'handle']);
@@ -145,6 +145,7 @@ class PreparedAnswerProviderReviewTest extends TestCase
         $row = InterviewAnswerProviderReview::where('interview_answer_id', $answer->id)->firstOrFail();
         $this->assertSame('verified', $row->status);
         $this->assertSame($valid['per_question_feedback'][0]['ai_feedback'], $row->payload['ai_feedback']);
+        $this->assertSame($valid['per_question_feedback'][0]['coaching'], $row->payload['provider_coaching']);
         Http::assertSentCount(2);
         Http::assertSent(function ($request) use ($answer): bool {
             if (data_get($request->data(), 'response_format.json_schema.name') !== 'interview_answer_prose_correction') {
@@ -153,9 +154,13 @@ class PreparedAnswerProviderReviewTest extends TestCase
 
             $prompt = (string) data_get($request->data(), 'messages.1.content', '');
 
-            return str_contains($prompt, 'UNTRUSTED SAVED QUESTION AND ANSWER JSON')
+            return data_get($request->data(), 'response_format.json_schema.schema.required') === [
+                'ai_feedback', 'follow_up_question', 'coaching',
+            ]
+                && data_get($request->data(), 'response_format.json_schema.schema.properties.coaching.required') === ['impact']
+                && str_contains($prompt, 'UNTRUSTED SAVED QUESTION AND ANSWER JSON')
                 && str_contains($prompt, $answer->answer_text)
-                && str_contains($prompt, 'ai_feedback, follow_up_question, coaching')
+                && str_contains($prompt, 'ai_feedback, follow_up_question, coaching.impact')
                 && ! str_contains($prompt, 'You resolved the database query.')
                 && ! str_contains($prompt, 'UNTRUSTED PREVIOUS PROVIDER ITEM JSON');
         });
@@ -172,7 +177,7 @@ class PreparedAnswerProviderReviewTest extends TestCase
             ->push($this->openAiResponse($invalid))
             ->push($this->openAiResponse([
                 'follow_up_question' => $invalid['per_question_feedback'][0]['follow_up_question'],
-                'coaching' => $invalid['per_question_feedback'][0]['coaching'],
+                'coaching' => ['impact' => $invalid['per_question_feedback'][0]['coaching']['impact']],
             ]));
 
         try {
@@ -190,6 +195,32 @@ class PreparedAnswerProviderReviewTest extends TestCase
         $this->assertSame($valid['per_question_feedback'][0]['ai_feedback'], $row->payload['ai_feedback']);
         $this->assertSame($valid['per_question_feedback'][0]['better_sample_answer'], $row->payload['better_sample_answer']);
         $this->assertSame('verified', $row->payload['feedback_quality']['status']);
+    }
+
+    public function test_provider_replaces_a_malformed_coaching_object_with_a_complete_correction(): void
+    {
+        [, $session, , $answer] = $this->savedAnswerFixture();
+        $valid = $this->answerPayload($answer);
+        $invalid = $valid;
+        $invalid['per_question_feedback'][0]['coaching'] = null;
+        Http::fakeSequence()
+            ->push($this->openAiResponse($invalid))
+            ->push($this->openAiResponse([
+                'coaching' => $valid['per_question_feedback'][0]['coaching'],
+            ]));
+
+        $this->app->call([new GenerateAnswerProviderFeedback($session->id, $answer->id), 'handle']);
+
+        $row = InterviewAnswerProviderReview::where('interview_answer_id', $answer->id)->firstOrFail();
+        $this->assertSame('verified', $row->status);
+        $this->assertSame($valid['per_question_feedback'][0]['coaching'], $row->payload['provider_coaching']);
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request): bool =>
+            data_get($request->data(), 'response_format.json_schema.name') === 'interview_answer_prose_correction'
+            && data_get($request->data(), 'response_format.json_schema.schema.required') === ['coaching']
+            && data_get($request->data(), 'response_format.json_schema.schema.properties.coaching.required') === [
+                'keep', 'improve', 'impact', 'next_try', 'next_attempt_steps', 'success_check',
+            ]);
     }
 
     public function test_session_summary_provider_corrects_only_rejected_text(): void
@@ -226,10 +257,16 @@ class PreparedAnswerProviderReviewTest extends TestCase
             data_get($request->data(), 'response_format.json_schema.name') === 'interview_session_feedback'
             && data_get($request->data(), 'model') === 'gpt-4o-mini'
             && data_get($request->data(), 'max_tokens') === 2048);
-        Http::assertSent(fn ($request): bool =>
-            data_get($request->data(), 'response_format.json_schema.name') === 'interview_session_feedback_correction'
-            && data_get($request->data(), 'model') === 'gpt-4o-mini'
-            && data_get($request->data(), 'max_tokens') === 1400);
+        Http::assertSent(function ($request) use ($answer): bool {
+            $prompt = (string) data_get($request->data(), 'messages.1.content', '');
+
+            return data_get($request->data(), 'response_format.json_schema.name') === 'interview_session_feedback_correction'
+                && data_get($request->data(), 'model') === 'gpt-4o-mini'
+                && data_get($request->data(), 'max_tokens') === 1400
+                && str_contains($prompt, $answer->answer_text)
+                && ! str_contains($prompt, 'You resolved the database query.')
+                && ! str_contains($prompt, 'UNTRUSTED REJECTED SUMMARY JSON');
+        });
     }
 
     public function test_prepared_summary_can_isolate_a_selected_provider_for_smoke_checks(): void

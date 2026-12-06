@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\AiProviderSemanticValidationException;
 use App\Models\AiProvider;
 use App\Models\AiProviderLog;
 use App\Models\User;
+use App\Services\AIService;
 use App\Services\AiProviderReliabilityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
@@ -146,6 +148,72 @@ class AiProviderReliabilityTest extends TestCase
         ]);
 
         $this->assertFalse($policy->circuitState('openai', 'feedback_generation')['open']);
+    }
+
+    public function test_semantic_feedback_rejections_allow_correction_but_invalid_json_opens_the_circuit(): void
+    {
+        config()->set('services.ai_providers.circuit_breaker_enabled', true);
+        config()->set('services.ai_providers.circuit_breaker_in_tests', true);
+        config()->set('services.ai_providers.circuit_failure_threshold', 3);
+        config()->set('services.ai_providers.circuit_cooldown_seconds', 120);
+        AiProvider::create([
+            'name' => 'OpenAI',
+            'api_endpoint' => 'https://api.openai.com/v1',
+            'api_key' => Crypt::encryptString('test-key'),
+            'status' => 'active',
+        ]);
+
+        $calls = 0;
+        Http::fake(function () use (&$calls) {
+            $calls++;
+            $content = $calls <= 4
+                ? json_encode(['valid' => $calls === 4])
+                : '{invalid json';
+
+            return Http::response([
+                'choices' => [[
+                    'finish_reason' => 'stop',
+                    'message' => ['content' => $content],
+                ]],
+            ]);
+        });
+
+        $call = new \ReflectionMethod(AIService::class, 'callStructuredProvider');
+        $options = [
+            'module' => 'feedback_smoke',
+            'attempts' => 1,
+            'require_finish_reason' => true,
+            'response_validator' => static fn (array $response): bool => ($response['valid'] ?? false) === true,
+        ];
+        $policy = app(AiProviderReliabilityService::class);
+
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            try {
+                $call->invoke(null, 'openai', 'Return valid JSON.', $options);
+                $this->fail('Semantically rejected feedback should fail validation.');
+            } catch (AiProviderSemanticValidationException) {
+                // A complete provider response failed the evidence gate.
+            }
+        }
+
+        $this->assertDatabaseCount('ai_provider_logs', 3);
+        $this->assertSame(3, AiProviderLog::where('module', 'feedback_smoke')->where('status', 'rejected')->count());
+        $this->assertSame(0, $policy->circuitState('openai', 'feedback_smoke')['failure_count']);
+        $this->assertFalse($policy->circuitState('openai', 'feedback_smoke')['open']);
+        $this->assertSame(['valid' => true], $call->invoke(null, 'openai', 'Return valid JSON.', $options));
+
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            try {
+                $call->invoke(null, 'openai', 'Return valid JSON.', $options);
+                $this->fail('Invalid provider JSON should fail.');
+            } catch (\RuntimeException $error) {
+                $this->assertStringContainsString('empty or invalid JSON', $error->getMessage());
+            }
+        }
+
+        $this->assertSame(3, AiProviderLog::where('module', 'feedback_smoke')->where('status', 'failed')->count());
+        $this->assertTrue($policy->circuitState('openai', 'feedback_smoke')['open']);
+        $this->assertSame(7, $calls);
     }
 
     public function test_circuit_breaker_does_not_treat_empty_results_as_failures(): void
