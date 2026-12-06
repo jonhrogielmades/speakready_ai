@@ -478,7 +478,7 @@ class ReliabilityHardeningTest extends TestCase
  'finish_reason' => 'stop',
  'message' => [
  'content' => json_encode(['questions' => [
- 'For your target position of Developer, describe a technical issue you debugged.',
+ 'As a Developer, can you describe a technical issue you debugged and how you resolved it?',
  ]]),
  ],
  ]],
@@ -502,7 +502,7 @@ class ReliabilityHardeningTest extends TestCase
  datasetContext: $dataset
  );
 
- $this->assertSame(['For your target position of Developer, describe a technical issue you debugged.'], $questions);
+ $this->assertSame(['As a Developer, can you describe a technical issue you debugged and how you resolved it?'], $questions);
  $this->assertStringContainsString("Imported private question-bank version: {$questionBankVersion}", $capturedPrompt);
  $this->assertStringContainsString('Job Interview Questions', $capturedPrompt);
  $this->assertStringContainsString('Tell me about a time you clarified a customer service request before acting.', $capturedPrompt);
