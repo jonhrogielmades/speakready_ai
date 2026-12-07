@@ -1,7 +1,7 @@
 @extends('mobile.layouts.app')
 @section('title', 'Interview Workspace')
 @push('styles')
-<link rel="stylesheet" href="{{ asset('css/mobile/interview/session.css?v=82') }}" data-page-style="interview-session">
+<link rel="stylesheet" href="{{ asset('css/mobile/interview/session.css?v=83') }}" data-page-style="interview-session">
 @endpush
 
 @section('content')
@@ -354,7 +354,10 @@
 <div class="finish-review-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 <span id="finishReviewProgressBar" class="finish-review-progress-bar"></span>
 </div>
+<div class="finish-review-progress-meta">
 <strong id="finishReviewProgressPercent" class="finish-review-progress-percent">0%</strong>
+<small id="finishReviewProgressCaption" class="finish-review-progress-caption">Estimated progress</small>
+</div>
 </div>
  <div id="finishReviewChecklist" class="finish-review-checklist" aria-label="AI feedback review preparation">
  <div class="finish-review-check-row" data-feedback-step="responses">
@@ -6639,6 +6642,7 @@ const finishRequiresProviderReview = @json(! $sessionRecord->game_level_id);
 const finishReviewStatusUrl = @json(route('user.review.status', $sessionRecord));
 let finishReviewChecklistTimers = [];
 let finishReviewProgressTimer = null;
+let finishReviewEstimateTimer = null;
 let finishReviewProgressValue = 0;
 let finishReviewProgressTarget = 0;
 let finishReviewProgressWaiters = [];
@@ -6656,6 +6660,8 @@ let finishReviewNavigationStarted = false;
 function clearFinishReviewProgressTimer() {
 window.clearInterval(finishReviewProgressTimer);
 finishReviewProgressTimer = null;
+window.clearInterval(finishReviewEstimateTimer);
+finishReviewEstimateTimer = null;
 finishReviewProgressTarget = 0;
 finishReviewProgressWaiters.splice(0).forEach(waiter => waiter.resolve(false));
 }
@@ -6711,13 +6717,15 @@ function setFinishReviewProgress(value) {
 finishReviewProgressValue = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
 const bar = document.getElementById('finishReviewProgressBar');
 const percent = document.getElementById('finishReviewProgressPercent');
+const caption = document.getElementById('finishReviewProgressCaption');
 const track = document.querySelector('#finishTransitionOverlay .finish-review-progress-track');
 const waiting = finishReviewProgressValue >= 95 && finishReviewProgressValue < 100;
 if (bar) bar.style.width = `${finishReviewProgressValue}%`;
 if (percent) percent.textContent = `${finishReviewProgressValue}%`;
+if (caption) caption.textContent = finishReviewProgressValue >= 100 ? 'Review verified' : 'Estimated progress';
 if (track) {
 track.setAttribute('aria-valuenow', String(finishReviewProgressValue));
-track.setAttribute('aria-valuetext', finishReviewProgressValue >= 100 ? 'Report ready' : `${finishReviewProgressValue}% of AI review ready`);
+track.setAttribute('aria-valuetext', finishReviewProgressValue >= 100 ? 'Report ready' : `${finishReviewProgressValue}% estimated preparation progress`);
 track.classList.toggle('is-waiting', waiting);
 }
 }
@@ -6779,6 +6787,16 @@ setFinishViewReviewReady(false);
 function startFinishReviewProgress() {
 resetFinishReviewLoading();
 setFinishReviewProgress(0);
+// Keep the estimate moving between provider updates; only a verified report
+// can complete the final percent and unlock View Feedback.
+finishReviewEstimateTimer = window.setInterval(() => {
+if (finishReviewProgressValue >= 95) {
+window.clearInterval(finishReviewEstimateTimer);
+finishReviewEstimateTimer = null;
+return;
+}
+void animateFinishReviewProgress(Math.min(95, finishReviewProgressTarget + 1));
+}, 1000);
 }
 
  function finishReviewResponseModeLabel() {
@@ -6899,6 +6917,8 @@ throw new Error('The AI review is still processing. Your answers are saved; plea
 }
 
 async function completeFinishReviewLoading(redirectUrl) {
+window.clearInterval(finishReviewEstimateTimer);
+finishReviewEstimateTimer = null;
 completeFinishReviewChecklist();
 const title = document.getElementById('finishTransitionTitle');
 const message = document.getElementById('finishTransitionMessage');

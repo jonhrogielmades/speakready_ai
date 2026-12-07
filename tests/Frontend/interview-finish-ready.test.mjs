@@ -89,11 +89,13 @@ for (const layout of ['desktop', 'mobile']) {
             setAttribute(name, value) { this.attributes.set(name, value); } };
         const bar = { style: { width: '' } };
         const percent = { textContent: '' };
+        const caption = { textContent: '' };
         const context = {
             finishReviewProgressValue: 0, finishReviewRedirectUrl: '',
             document: {
                 getElementById(id) {
                     return { finishReviewProgressBar: bar, finishReviewProgressPercent: percent,
+                        finishReviewProgressCaption: caption,
                         finishViewReviewButton: button }[id] || null;
                 },
                 querySelector() { return track; },
@@ -105,6 +107,7 @@ for (const layout of ['desktop', 'mobile']) {
         context.setFinishReviewProgress(99);
         context.setFinishViewReviewReady(true, '/session/7/review');
         assert.equal(percent.textContent, '99%');
+        assert.equal(caption.textContent, 'Estimated progress');
         assert.equal(button.hidden, true);
         assert.equal(button.disabled, true);
         assert.equal(button.attributes.get('aria-disabled'), 'true');
@@ -113,6 +116,7 @@ for (const layout of ['desktop', 'mobile']) {
         context.setFinishReviewProgress(100);
         context.setFinishViewReviewReady(true, '/session/7/review');
         assert.equal(percent.textContent, '100%');
+        assert.equal(caption.textContent, 'Review verified');
         assert.equal(button.hidden, false);
         assert.equal(button.disabled, false);
         assert.equal(button.attributes.get('aria-disabled'), 'false');
@@ -145,6 +149,7 @@ for (const layout of ['desktop', 'mobile']) {
         const nodes = {
             finishReviewProgressBar: { style: {} },
             finishReviewProgressPercent: percent,
+            finishReviewProgressCaption: { textContent: '' },
             finishViewReviewButton: button,
             finishTransitionTitle: { innerHTML: '' },
             finishTransitionMessage: { textContent: '' },
@@ -156,28 +161,37 @@ for (const layout of ['desktop', 'mobile']) {
                 querySelectorAll() { return []; },
             },
             window: {
-                setInterval(callback) { const id = nextTimerId++; timers.set(id, callback); return id; },
+                setInterval(callback, delay) { const id = nextTimerId++; timers.set(id, { callback, delay }); return id; },
                 clearInterval(id) { timers.delete(id); },
             },
         };
-        const tick = async () => {
-            for (const callback of [...timers.values()]) callback();
+        const tick = async (delay = 30) => {
+            for (const timer of [...timers.values()]) {
+                if (timer.delay === delay) timer.callback();
+            }
             await Promise.resolve();
         };
         const drain = async () => {
-            for (let i = 0; i < 120 && timers.size; i++) await tick();
-            assert.equal(timers.size, 0, 'the interval must stop when it reaches its target');
+            for (let i = 0; i < 120 && [...timers.values()].some(timer => timer.delay === 30); i++) await tick();
+            assert.equal([...timers.values()].filter(timer => timer.delay === 30).length, 0,
+                'the count-up interval must stop when it reaches its target');
         };
 
         vm.createContext(context);
         vm.runInContext(source.slice(start, end), context);
         context.startFinishReviewProgress();
         const firstShown = shown.length;
-        const firstTarget = context.animateFinishReviewProgress(10);
-        await tick();
+        for (let i = 0; i < 10; i++) {
+            await tick(1000);
+            await drain();
+        }
+        assert.deepEqual(shown.slice(firstShown),
+            Array.from({ length: 10 }, (_, index) => `${index + 1}%`),
+            'estimated progress must count upward while no provider update arrives');
+
         const secondTarget = context.animateFinishReviewProgress(20);
         await drain();
-        await Promise.all([firstTarget, secondTarget]);
+        await secondTarget;
         assert.deepEqual(shown.slice(firstShown),
             Array.from({ length: 20 }, (_, index) => `${index + 1}%`));
         assert.equal(percent.textContent, '20%');
@@ -185,6 +199,14 @@ for (const layout of ['desktop', 'mobile']) {
         context.setFinishViewReviewReady(true, '/session/7/review');
         assert.equal(button.hidden, true);
         assert.equal(button.disabled, true);
+
+        for (let i = 0; i < 75; i++) {
+            await tick(1000);
+            await drain();
+        }
+        await tick(1000);
+        assert.equal(percent.textContent, '95%', 'the estimate must stop short of completion');
+        assert.equal(button.hidden, true);
 
         const unreadyTarget = context.animateFinishReviewProgress(100);
         await drain();
