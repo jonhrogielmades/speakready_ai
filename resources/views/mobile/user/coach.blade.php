@@ -1227,14 +1227,15 @@
             let prompt = '';
 
             try {
-                const raw = window.sessionStorage.getItem(storageKey);
-                if (raw) {
-                    window.sessionStorage.removeItem(storageKey);
-                    const payload = JSON.parse(raw);
-                    prompt = typeof payload === 'string' ? payload : payload?.prompt;
-                    coachReviewAnswerIdHandoff = typeof payload === 'object' && payload?.reviewAnswerId
-                        ? String(payload.reviewAnswerId).replace(/[^0-9]/g, '').slice(0, 12)
-                        : null;
+                const url = new URL(window.location.href);
+                prompt = url.searchParams.get('review_prompt') || '';
+                if (prompt) {
+                    const answerId = url.searchParams.get('review_answer_id') || '';
+                    coachReviewAnswerIdHandoff = /^[1-9]\d*$/.test(answerId) ? answerId : null;
+                    url.searchParams.delete('review_prompt');
+                    url.searchParams.delete('review_answer_id');
+                    try { window.history.replaceState({}, document.title, url.toString()); } catch (error) {}
+                    try { window.sessionStorage.removeItem(storageKey); } catch (error) {}
                 }
             } catch (error) {
                 prompt = '';
@@ -1242,14 +1243,14 @@
 
             if (!prompt) {
                 try {
-                    const url = new URL(window.location.href);
-                    prompt = url.searchParams.get('review_prompt') || '';
-                    if (prompt) {
-                        coachReviewAnswerIdHandoff = url.searchParams.get('review_answer_id') || null;
-                        url.searchParams.delete('review_prompt');
-                        url.searchParams.delete('review_answer_id');
-                        window.history.replaceState({}, document.title, url.toString());
-                    }
+                    const raw = window.sessionStorage.getItem(storageKey);
+                    if (!raw) return '';
+                    window.sessionStorage.removeItem(storageKey);
+                    const payload = JSON.parse(raw);
+                    prompt = typeof payload === 'string' ? payload : payload?.prompt;
+                    coachReviewAnswerIdHandoff = typeof payload === 'object' && payload?.reviewAnswerId
+                        ? String(payload.reviewAnswerId).replace(/[^0-9]/g, '').slice(0, 12)
+                        : null;
                 } catch (error) {
                     prompt = '';
                 }

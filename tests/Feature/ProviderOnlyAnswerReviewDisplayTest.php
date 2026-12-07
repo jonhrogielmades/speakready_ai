@@ -43,17 +43,18 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
             $cards = $this->reviewCards($user, $session, $layout);
             $this->assertCount(2, $cards);
             $this->assertStringContainsString(self::FEEDBACK, $cards[0]);
-            $this->assertStringContainsString(self::POSSIBLE, $cards[0]);
+            $this->assertStringContainsString('Possible Answer', $cards[0]);
+            $this->assertStringNotContainsString(self::POSSIBLE, $cards[0]);
             $this->assertStringContainsString(self::ANSWER, $cards[1]);
             $this->assertStringContainsString('AI provider feedback is not ready for this question yet.', $cards[1]);
-            $this->assertStringContainsString('Possible Answer', $cards[1]);
+            $this->assertStringContainsString('An AI provider possible answer is not ready for this question yet.', $cards[1]);
             $this->assertStringNotContainsString('locally generated review', $cards[1]);
             $this->assertStringNotContainsString('local possible answer', $cards[1]);
         }
         Http::assertNothingSent();
     }
 
-    public function test_answer_review_shows_saved_answer_feedback_and_possible_answer_without_clicking(): void
+    public function test_answer_review_places_possible_answer_coach_button_inside_saved_answer_on_desktop_and_mobile(): void
     {
         [$user, $session, $answer] = $this->fixture();
         $this->verifyPreparedProviderNarrative($answer);
@@ -69,7 +70,7 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
             $this->assertNotEmpty($cards);
             $card = $cards->item(0);
             $sections = $xpath->query('.//section[contains(concat(" ", normalize-space(@class), " "), " review-answer-section ")]', $card);
-            $this->assertCount(2, $sections);
+            $this->assertCount(1, $sections);
             foreach ($sections as $section) {
                 $this->assertFalse($section->hasAttribute('hidden'));
                 $this->assertNotSame('true', $section->getAttribute('aria-hidden'));
@@ -79,10 +80,24 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
             $this->assertStringContainsString('<span>Your Answer</span>', $html);
             $this->assertStringContainsString(self::ANSWER, $html);
             $this->assertSame('Feedback', trim($xpath->query('.//h3', $sections->item(0))->item(0)->textContent));
-            $this->assertSame('Possible Answer', trim($xpath->query('.//h3', $sections->item(1))->item(0)->textContent));
             $this->assertStringContainsString(self::FEEDBACK, $sections->item(0)->textContent);
-            $this->assertStringContainsString(self::POSSIBLE, $sections->item(1)->textContent);
-            $this->assertStringNotContainsString('ASK AI COACH', $html);
+            $this->assertStringNotContainsString(self::POSSIBLE, $html);
+
+            $answerSection = $xpath->query('.//section[contains(concat(" ", normalize-space(@class), " "), " review-answer-section-wide ")]', $card)->item(0);
+            $this->assertNotNull($answerSection);
+            $forms = $xpath->query('.//div[contains(concat(" ", normalize-space(@class), " "), " review-possible-answer-action ")]/form', $answerSection);
+            $this->assertCount(1, $forms);
+            $form = $forms->item(0);
+            $this->assertSame('GET', $form->getAttribute('method'));
+            $this->assertSame(route('user.coach'), $form->getAttribute('action'));
+            $this->assertSame((string) $answer->id, $xpath->query('./input[@name="review_answer_id"]', $form)->item(0)->getAttribute('value'));
+            $prompt = $xpath->query('./input[@name="review_prompt"]', $form)->item(0)->getAttribute('value');
+            $this->assertStringContainsString('this interview question', $prompt);
+            $this->assertStringContainsString('my saved answer', $prompt);
+            $this->assertStringNotContainsString(self::ANSWER, $prompt);
+            $button = $xpath->query('./button', $form)->item(0);
+            $this->assertSame('submit', $button->getAttribute('type'));
+            $this->assertSame('Possible Answer', trim($button->textContent));
         }
     }
 
@@ -97,6 +112,8 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
         ]]]);
 
         foreach (['desktop', 'mobile'] as $layout) {
+            $html = $this->reviewHtml($user, $session, $layout);
+            $this->assertStringNotContainsString('class="review-possible-answer-button"', $html);
             $card = $this->reviewCards($user, $session, $layout)[0];
             $this->assertStringNotContainsString(self::FEEDBACK, $card);
             $this->assertStringNotContainsString(self::POSSIBLE, $card);
@@ -112,7 +129,8 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
         $card = $this->reviewCards($user, $session, 'desktop')[0];
         $this->assertStringNotContainsString('A changed note', $card);
         $this->assertStringContainsString(self::FEEDBACK, $card);
-        $this->assertStringContainsString(self::POSSIBLE, $card);
+        $this->assertStringContainsString('Possible Answer', $card);
+        $this->assertStringNotContainsString(self::POSSIBLE, $card);
 
         $originalPayload = $row->payload;
         $changedPayload = $originalPayload;
@@ -121,6 +139,7 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
         $card = $this->reviewCards($user, $session, 'desktop')[0];
         $this->assertStringNotContainsString('50% gain', $card);
         $this->assertStringContainsString('AI provider feedback is not ready for this question yet.', $card);
+        $this->assertStringNotContainsString('class="review-possible-answer-button"', $this->reviewHtml($user, $session, 'desktop'));
         $row->update(['payload' => $originalPayload]);
 
         $answer->update(['answer_text' => 'I only observed the handoff and did not perform the checklist update.']);
@@ -129,6 +148,7 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
             $this->assertStringContainsString('I only observed the handoff', $card);
             $this->assertStringNotContainsString(self::POSSIBLE, $card);
             $this->assertStringContainsString('AI provider feedback is not ready for this question yet.', $card);
+            $this->assertStringNotContainsString('class="review-possible-answer-button"', $this->reviewHtml($user, $session, $layout));
         }
     }
 
@@ -145,11 +165,13 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
         $this->assertStringContainsString('No answer was provided for the support handoff question.', $card);
         $this->assertStringContainsString('No possible answer is generated for an unanswered question.', $card);
         $this->assertStringNotContainsString(self::POSSIBLE, $card);
+        $this->assertStringNotContainsString('class="review-possible-answer-button"', $this->reviewHtml($user, $session, 'mobile'));
 
         $session->update(['status' => 'ended']);
         $card = $this->reviewCards($user, $session, 'desktop')[0];
         $this->assertStringContainsString('it was not assessed because the interview ended early', $card);
         $this->assertStringNotContainsString('Possible Answer', $card);
+        $this->assertStringNotContainsString('class="review-possible-answer-button"', $this->reviewHtml($user, $session, 'desktop'));
     }
 
     public function test_reviewed_short_answer_does_not_show_a_permanently_pending_possible_answer(): void

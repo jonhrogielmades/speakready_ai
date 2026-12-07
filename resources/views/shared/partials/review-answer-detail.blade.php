@@ -71,6 +71,21 @@
  @else
  <p>{{ $answerDisplay }}</p>
  @endif
+ @if(! $reviewEndedEarly)
+ <div class="review-possible-answer-action">
+ @if($possibleAnswerReady && ($providerReviewVerified || $preparedReviewReady))
+ <form method="GET" action="{{ route('user.coach') }}">
+ <input type="hidden" name="review_prompt" value="Please explain the Possible Answer for this interview question and how I can improve my saved answer without inventing experience or results.">
+ <input type="hidden" name="review_answer_id" value="{{ $answer->id }}">
+ <button type="submit" class="review-possible-answer-button" aria-label="Ask AI Coach about a possible answer for this question">
+ <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Possible Answer
+ </button>
+ </form>
+ @else
+ <p class="review-possible-answer-status" @if(! $possibleAnswerNeedsMoreDetail && ! $answerWasSkipped) role="status" @endif>{{ $possibleAnswer }}</p>
+ @endif
+ </div>
+ @endif
  </section>
  </div>
  @if(! $reviewEndedEarly)
@@ -78,10 +93,6 @@
  <section class="review-answer-section review-answer-feedback-section">
  <h3 class="review-answer-section-title"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i>Feedback</h3>
  <p @if(!$feedbackReady) role="status" @endif>{{ $feedbackText }}</p>
- </section>
- <section class="review-answer-section review-answer-possible-section">
- <h3 class="review-answer-section-title"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Possible Answer</h3>
- <p @if(!$possibleAnswerReady && !$possibleAnswerNeedsMoreDetail && !$answerWasSkipped) role="status" @endif>{{ $possibleAnswer }}</p>
  </section>
  </div>
  @endif

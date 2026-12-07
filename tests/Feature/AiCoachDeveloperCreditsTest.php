@@ -7,14 +7,18 @@ use App\Models\Category;
 use App\Models\ChatbotConversation;
 use App\Models\ChatbotMessage;
 use App\Models\InterviewAnswer;
+use App\Models\InterviewAnswerProviderReview;
 use App\Models\InterviewSession;
 use App\Models\Question;
 use App\Models\User;
+use App\Services\DetailedFeedbackReviewService;
+use App\Services\PreparedAnswerReviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use ReflectionMethod;
 use Tests\TestCase;
 
 class AiCoachDeveloperCreditsTest extends TestCase
@@ -379,6 +383,220 @@ class AiCoachDeveloperCreditsTest extends TestCase
                 && ! str_contains($handoff, 'Tampered question')
                 && ! str_contains($handoff, 'Tampered answer');
         });
+    }
+
+    public function test_possible_answer_handoff_uses_current_prepared_provider_text_as_coaching_context(): void
+    {
+        Http::fake(['*' => Http::response([
+            'choices' => [[
+                'message' => ['content' => 'The practice draft keeps your documented actions. Add a result only if you can verify it.'],
+            ]],
+        ], 200)]);
+
+        AiProvider::create([
+            'name' => 'OpenAI',
+            'api_endpoint' => 'https://api.openai.com/v1',
+            'api_key' => Crypt::encryptString('test-key'),
+            'status' => 'active',
+        ]);
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active', 'preferred_language' => 'en']);
+        $category = Category::create(['title' => 'Behavioral', 'status' => 'active', 'type' => 'core']);
+        $session = InterviewSession::create([
+            'user_id' => $user->id,
+            'category_id' => $category->id,
+            'difficulty' => 'medium',
+            'target_position' => 'Support Specialist',
+            'num_questions' => 1,
+            'status' => 'completed',
+            'feedback_status' => 'processing',
+        ]);
+        $question = Question::create([
+            'category_id' => $category->id,
+            'interview_session_id' => $session->id,
+            'question_text' => 'Describe how you improved a support handoff.',
+            'type' => 'Behavioral',
+            'difficulty' => 'medium',
+        ]);
+        $answerText = 'I mapped the support handoff issue, documented missed approvals, coordinated the checklist update, and confirmed the final handoff result with my supervisor.';
+        $possibleAnswer = 'I mapped the support handoff issue. I documented missed approvals and coordinated the checklist update. I confirmed the final handoff result with my supervisor.';
+        $answer = InterviewAnswer::create([
+            'interview_session_id' => $session->id,
+            'question_id' => $question->id,
+            'answer_text' => $answerText,
+            'response_mode' => 'text',
+        ]);
+        $prepared = app(PreparedAnswerReviewService::class);
+        InterviewAnswerProviderReview::create([
+            'interview_session_id' => $session->id,
+            'interview_answer_id' => $answer->id,
+            'status' => 'verified',
+            'input_fingerprint' => $prepared->inputFingerprint($session, $answer),
+            'provider_key' => 'openai',
+            'payload' => [
+                'id' => $answer->id,
+                'evaluation_source' => 'ai_evidence_validated',
+                'answer_review_source' => 'ai_provider',
+                'provider_narratives_verified' => true,
+                'feedback_quality' => ['status' => 'verified', 'completeness_percent' => 100],
+                'ai_feedback' => 'You said "'.$answerText.'" This answers the handoff question with specific actions. Next, name a true effect if you can verify one.',
+                'better_sample_answer' => $possibleAnswer,
+                'better_sample_answer_source' => 'ai_provider',
+                'better_sample_answer_provider' => 'openai',
+            ],
+        ]);
+
+        $this->actingAs($user)->postJson(route('user.coach.chat'), [
+            'message' => 'Please explain the Possible Answer for this interview question and how I can improve my saved answer without inventing experience or results.',
+            'review_answer_id' => $answer->id,
+            'history' => [],
+        ])->assertOk();
+
+        Http::assertSent(function ($request) use ($answerText, $possibleAnswer): bool {
+            $messages = (array) ($request->data()['messages'] ?? []);
+            $latest = (string) data_get($messages, (count($messages) - 1).'.content', '');
+
+            return str_contains($latest, 'SPEAKREADY ANSWER REVIEW HANDOFF JSON')
+                && str_contains($latest, '"saved_user_answer":"'.$answerText.'"')
+                && str_contains($latest, '"possible_answer":"'.$possibleAnswer.'"')
+                && str_contains($latest, 'provider-written practice draft')
+                && str_contains($latest, 'Please explain the Possible Answer');
+        });
+    }
+
+    public function test_possible_answer_handoff_uses_verified_final_provider_text_as_coaching_context(): void
+    {
+        Http::fake(['*' => Http::response([
+            'choices' => [[
+                'message' => ['content' => 'The practice draft keeps your documented actions. Add a result only if you can verify it.'],
+            ]],
+        ], 200)]);
+
+        AiProvider::create([
+            'name' => 'OpenAI',
+            'api_endpoint' => 'https://api.openai.com/v1',
+            'api_key' => Crypt::encryptString('test-key'),
+            'status' => 'active',
+        ]);
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active', 'preferred_language' => 'en']);
+        $category = Category::create(['title' => 'Behavioral', 'status' => 'active', 'type' => 'core']);
+        $session = InterviewSession::create([
+            'user_id' => $user->id,
+            'category_id' => $category->id,
+            'difficulty' => 'medium',
+            'target_position' => 'Support Specialist',
+            'num_questions' => 1,
+            'status' => 'completed',
+            'feedback_status' => 'verified',
+        ]);
+        $question = Question::create([
+            'category_id' => $category->id,
+            'interview_session_id' => $session->id,
+            'question_text' => 'Describe how you improved a support handoff.',
+            'type' => 'Behavioral',
+            'difficulty' => 'medium',
+        ]);
+        $answerText = 'I mapped the support handoff issue, documented missed approvals, coordinated the checklist update, and confirmed the final handoff result with my supervisor.';
+        $possibleAnswer = 'I mapped the support handoff issue. I documented missed approvals and coordinated the checklist update. I confirmed the final handoff result with my supervisor.';
+        $feedback = 'You said "'.$answerText.'" This answers the handoff question with specific actions. Next, name a true effect if you can verify one.';
+        $answer = InterviewAnswer::create([
+            'interview_session_id' => $session->id,
+            'question_id' => $question->id,
+            'answer_text' => $answerText,
+            'response_mode' => 'text',
+            'ai_provider' => 'openai',
+            'ai_feedback' => $feedback,
+            'better_sample_answer' => $possibleAnswer,
+        ])->load('question');
+        $service = app(DetailedFeedbackReviewService::class);
+        $fingerprint = (new ReflectionMethod(DetailedFeedbackReviewService::class, 'answerInputFingerprint'))
+            ->invoke($service, $answer);
+        $answer->update(['coaching_feedback' => [
+            'content_alignment' => [
+                'answer_review_source' => 'ai_provider',
+                'answer_review_provider' => 'openai',
+                'possible_answer_source' => 'ai_provider',
+                'possible_answer_provider' => 'openai',
+            ],
+            'provider_narrative' => [
+                'verified' => true,
+                'input_fingerprint' => $fingerprint,
+                'feedback_hash' => hash('sha256', $feedback),
+                'possible_answer_hash' => hash('sha256', $possibleAnswer),
+            ],
+        ]]);
+        $this->assertTrue($service->answerReviewProviderState($answer->fresh('question'))['possible_answer_ready']);
+
+        $this->actingAs($user)->postJson(route('user.coach.chat'), [
+            'message' => 'Please explain the Possible Answer for this interview question and how I can improve my saved answer without inventing experience or results.',
+            'review_answer_id' => $answer->id,
+            'history' => [],
+        ])->assertOk();
+
+        Http::assertSent(function ($request) use ($answerText, $possibleAnswer): bool {
+            $messages = (array) ($request->data()['messages'] ?? []);
+            $latest = (string) data_get($messages, (count($messages) - 1).'.content', '');
+
+            return str_contains($latest, '"saved_user_answer":"'.$answerText.'"')
+                && str_contains($latest, '"possible_answer":"'.$possibleAnswer.'"')
+                && str_contains($latest, 'provider-written practice draft');
+        });
+    }
+
+    public function test_possible_answer_handoff_cannot_read_another_users_saved_answer(): void
+    {
+        Http::fake(['*' => Http::response([
+            'choices' => [[
+                'message' => ['content' => 'Please share your own interview answer so I can suggest improvements.'],
+            ]],
+        ], 200)]);
+
+        AiProvider::create([
+            'name' => 'OpenAI',
+            'api_endpoint' => 'https://api.openai.com/v1',
+            'api_key' => Crypt::encryptString('test-key'),
+            'status' => 'active',
+        ]);
+        $owner = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $visitor = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $category = Category::create(['title' => 'Behavioral', 'status' => 'active', 'type' => 'core']);
+        $session = InterviewSession::create([
+            'user_id' => $owner->id,
+            'category_id' => $category->id,
+            'status' => 'completed',
+        ]);
+        $question = Question::create([
+            'category_id' => $category->id,
+            'question_text' => 'PRIVATE interview question',
+        ]);
+        $answer = InterviewAnswer::create([
+            'interview_session_id' => $session->id,
+            'question_id' => $question->id,
+            'answer_text' => 'PRIVATE saved answer from another user.',
+            'better_sample_answer' => 'PRIVATE provider suggestion from another user.',
+        ]);
+
+        $this->actingAs($visitor)->postJson(route('user.coach.chat'), [
+            'message' => 'Please explain the Possible Answer for this interview question and how I can improve my saved answer without inventing experience or results.',
+            'review_answer_id' => $answer->id,
+            'history' => [],
+        ])->assertOk();
+
+        Http::assertSent(function ($request): bool {
+            $requestText = json_encode($request->data(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+            return ! str_contains($requestText, 'PRIVATE interview question')
+                && ! str_contains($requestText, 'PRIVATE saved answer')
+                && ! str_contains($requestText, 'PRIVATE provider suggestion')
+                && ! str_contains($requestText, 'SPEAKREADY ANSWER REVIEW HANDOFF JSON');
+        });
+        Http::assertNotSent(function ($request): bool {
+            $requestText = json_encode($request->data(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+            return str_contains($requestText, 'PRIVATE interview question')
+                || str_contains($requestText, 'PRIVATE saved answer')
+                || str_contains($requestText, 'PRIVATE provider suggestion');
+        });
+        $this->assertNull(ChatbotMessage::query()->where('role', 'user')->latest('id')->first()?->quality_metadata);
     }
 
     public function test_ai_coach_answers_developer_credit_questions_from_official_team(): void

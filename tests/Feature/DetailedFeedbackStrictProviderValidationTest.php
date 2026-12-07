@@ -641,7 +641,8 @@ class DetailedFeedbackStrictProviderValidationTest extends TestCase
                 ->assertOk()
                 ->assertSee('Your saved answers are shown below. AI feedback will appear after a provider review passes validation.')
                 ->assertDontSee('Overall Review')
-                ->assertSee('Possible Answer')
+                ->assertSee('An AI provider possible answer is not ready for this question yet.')
+                ->assertDontSee('class="review-possible-answer-button"', false)
                 ->assertDontSee('international award')
                 ->assertDontSee('90%');
         }
@@ -676,7 +677,8 @@ class DetailedFeedbackStrictProviderValidationTest extends TestCase
                 ->assertOk()
                 ->assertSee('Available AI provider feedback is shown below alongside your saved answers.')
                 ->assertSeeText($item['ai_feedback'])
-                ->assertSeeText($item['better_sample_answer'])
+                ->assertSee('class="review-possible-answer-button"', false)
+                ->assertDontSee($item['better_sample_answer'])
                 ->assertDontSee('Overall Review');
         }
         Http::assertNothingSent();
@@ -708,7 +710,8 @@ class DetailedFeedbackStrictProviderValidationTest extends TestCase
                 ->assertOk()
                 ->assertSee('Your saved answers are shown below. AI feedback will appear after a provider review passes validation.')
                 ->assertDontSee('Overall Review')
-                ->assertSee('Possible Answer')
+                ->assertSee('An AI provider possible answer is not ready for this question yet.')
+                ->assertDontSee('class="review-possible-answer-button"', false)
                 ->assertDontSee('I mapped the support handoff issue')
                 ->assertDontSee('<strong>84%</strong>', false);
         }
