@@ -91,10 +91,10 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
             $this->assertSame('GET', $form->getAttribute('method'));
             $this->assertSame(route('user.coach'), $form->getAttribute('action'));
             $this->assertSame((string) $answer->id, $xpath->query('./input[@name="review_answer_id"]', $form)->item(0)->getAttribute('value'));
-            $prompt = $xpath->query('./input[@name="review_prompt"]', $form)->item(0)->getAttribute('value');
-            $this->assertStringContainsString('this interview question', $prompt);
-            $this->assertStringContainsString('my saved answer', $prompt);
-            $this->assertStringNotContainsString(self::ANSWER, $prompt);
+            $this->assertSame('possible_answer', $xpath->query('./input[@name="review_intent"]', $form)->item(0)->getAttribute('value'));
+            $this->assertCount(0, $xpath->query('./input[@name="review_prompt"]', $form));
+            $this->assertStringNotContainsString(self::ANSWER, $document->saveHTML($form));
+            $this->assertStringNotContainsString(self::POSSIBLE, $document->saveHTML($form));
             $button = $xpath->query('./button', $form)->item(0);
             $this->assertSame('submit', $button->getAttribute('type'));
             $this->assertSame('Possible Answer', trim($button->textContent));

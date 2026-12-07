@@ -75,7 +75,7 @@
  <div class="review-possible-answer-action">
  @if($possibleAnswerReady && ($providerReviewVerified || $preparedReviewReady))
  <form method="GET" action="{{ route('user.coach') }}">
- <input type="hidden" name="review_prompt" value="Please explain the Possible Answer for this interview question and how I can improve my saved answer without inventing experience or results.">
+ <input type="hidden" name="review_intent" value="possible_answer">
  <input type="hidden" name="review_answer_id" value="{{ $answer->id }}">
  <button type="submit" class="review-possible-answer-button" aria-label="Ask AI Coach about a possible answer for this question">
  <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Possible Answer

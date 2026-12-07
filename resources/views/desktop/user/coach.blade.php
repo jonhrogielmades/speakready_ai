@@ -1017,6 +1017,21 @@
 
             try {
                 const url = new URL(window.location.href);
+                if (url.searchParams.get('review_intent') === 'possible_answer') {
+                    const serverPrompt = @json($coachReviewHandoffPrompt ?? '');
+                    const serverAnswerId = @json($coachReviewHandoffAnswerId ?? null);
+                    const answerId = url.searchParams.get('review_answer_id') || '';
+                    if (/^[1-9]\d*$/.test(answerId) && String(serverAnswerId) === answerId && typeof serverPrompt === 'string' && serverPrompt.trim()) {
+                        prompt = serverPrompt;
+                        coachReviewAnswerIdHandoff = answerId;
+                    }
+                    url.searchParams.delete('review_intent');
+                    url.searchParams.delete('review_answer_id');
+                    url.searchParams.delete('review_prompt');
+                    try { window.history.replaceState({}, document.title, url.toString()); } catch (error) {}
+                    try { window.sessionStorage.removeItem(storageKey); } catch (error) {}
+                    return String(prompt || '').trim().slice(0, 30000);
+                }
                 prompt = url.searchParams.get('review_prompt') || '';
                 if (prompt) {
                     const answerId = url.searchParams.get('review_answer_id') || '';

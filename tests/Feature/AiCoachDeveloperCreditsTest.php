@@ -413,11 +413,14 @@ class AiCoachDeveloperCreditsTest extends TestCase
         $question = Question::create([
             'category_id' => $category->id,
             'interview_session_id' => $session->id,
-            'question_text' => 'Describe how you improved a support handoff.',
+            'question_text' => "Describe your customer's <support handoff> issue and how you improved it?",
             'type' => 'Behavioral',
             'difficulty' => 'medium',
         ]);
-        $answerText = 'I mapped the support handoff issue, documented missed approvals, coordinated the checklist update, and confirmed the final handoff result with my supervisor.';
+        $answerText = 'I mapped the support handoff issue, documented missed approvals, coordinated the checklist update, and confirmed the final handoff result with my supervisor. '
+            .str_repeat('I recorded each missed approval and checked the updated handoff with my supervisor. ', 75)
+            .'I confirmed the final saved handoff result at the end.';
+        $this->assertGreaterThan(5000, mb_strlen($answerText));
         $possibleAnswer = 'I mapped the support handoff issue. I documented missed approvals and coordinated the checklist update. I confirmed the final handoff result with my supervisor.';
         $answer = InterviewAnswer::create([
             'interview_session_id' => $session->id,
@@ -438,28 +441,47 @@ class AiCoachDeveloperCreditsTest extends TestCase
                 'answer_review_source' => 'ai_provider',
                 'provider_narratives_verified' => true,
                 'feedback_quality' => ['status' => 'verified', 'completeness_percent' => 100],
-                'ai_feedback' => 'You said "'.$answerText.'" This answers the handoff question with specific actions. Next, name a true effect if you can verify one.',
+                'ai_feedback' => 'You said "I mapped the support handoff issue" and described recording missed approvals. This answers the handoff question with specific actions. Next, name a true effect if you can verify one.',
                 'better_sample_answer' => $possibleAnswer,
                 'better_sample_answer_source' => 'ai_provider',
                 'better_sample_answer_provider' => 'openai',
             ],
         ]);
 
+        $fullPrompt = '';
+        foreach (['desktop' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'mobile' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Mobile/15E148'] as $layout => $userAgent) {
+            $page = $this->actingAs($user)->withHeader('User-Agent', $userAgent)
+                ->get(route('user.coach').'?review_intent=possible_answer&review_answer_id='.$answer->id)
+                ->assertOk();
+            $html = $page->getContent();
+            $this->assertMatchesRegularExpression('/const serverPrompt = ([^\r\n]+);/', $html, $layout);
+            preg_match('/const serverPrompt = ([^\r\n]+);/', $html, $matches);
+            $prompt = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+            $this->assertStringStartsWith("Interview question:\n{$question->question_text}\n\nMy saved answer:\n{$answerText}\n\nPlease give me a possible stronger answer", $prompt, $layout);
+            $this->assertStringContainsString('Explain what to improve', $prompt, $layout);
+            $this->assertStringNotContainsString('<support handoff>', $html, $layout);
+            $this->assertMatchesRegularExpression('/const serverAnswerId = ([^\r\n]+);/', $html, $layout);
+            preg_match('/const serverAnswerId = ([^\r\n]+);/', $html, $idMatches);
+            $this->assertSame($answer->id, json_decode($idMatches[1], true, 512, JSON_THROW_ON_ERROR), $layout);
+            $fullPrompt = $prompt;
+        }
+
         $this->actingAs($user)->postJson(route('user.coach.chat'), [
-            'message' => 'Please explain the Possible Answer for this interview question and how I can improve my saved answer without inventing experience or results.',
+            'message' => $fullPrompt,
             'review_answer_id' => $answer->id,
             'history' => [],
         ])->assertOk();
 
-        Http::assertSent(function ($request) use ($answerText, $possibleAnswer): bool {
+        Http::assertSent(function ($request) use ($answerText, $possibleAnswer, $question): bool {
             $messages = (array) ($request->data()['messages'] ?? []);
             $latest = (string) data_get($messages, (count($messages) - 1).'.content', '');
 
             return str_contains($latest, 'SPEAKREADY ANSWER REVIEW HANDOFF JSON')
                 && str_contains($latest, '"saved_user_answer":"'.$answerText.'"')
+                && str_contains($latest, $question->question_text)
                 && str_contains($latest, '"possible_answer":"'.$possibleAnswer.'"')
                 && str_contains($latest, 'provider-written practice draft')
-                && str_contains($latest, 'Please explain the Possible Answer');
+                && str_contains($latest, 'Please give me a possible stronger answer');
         });
     }
 
@@ -574,6 +596,22 @@ class AiCoachDeveloperCreditsTest extends TestCase
             'answer_text' => 'PRIVATE saved answer from another user.',
             'better_sample_answer' => 'PRIVATE provider suggestion from another user.',
         ]);
+
+        foreach (['desktop' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'mobile' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Mobile/15E148'] as $layout => $userAgent) {
+            $page = $this->actingAs($visitor)->withHeader('User-Agent', $userAgent)
+                ->get(route('user.coach').'?review_intent=possible_answer&review_answer_id='.$answer->id)
+                ->assertOk()
+                ->assertDontSee('PRIVATE interview question')
+                ->assertDontSee('PRIVATE saved answer')
+                ->assertDontSee('PRIVATE provider suggestion');
+            $html = $page->getContent();
+            preg_match('/const serverPrompt = ([^\r\n]+);/', $html, $matches);
+            $this->assertNotEmpty($matches, $layout);
+            $this->assertSame('', json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR), $layout);
+            preg_match('/const serverAnswerId = ([^\r\n]+);/', $html, $idMatches);
+            $this->assertNotEmpty($idMatches, $layout);
+            $this->assertNull(json_decode($idMatches[1], true, 512, JSON_THROW_ON_ERROR), $layout);
+        }
 
         $this->actingAs($visitor)->postJson(route('user.coach.chat'), [
             'message' => 'Please explain the Possible Answer for this interview question and how I can improve my saved answer without inventing experience or results.',

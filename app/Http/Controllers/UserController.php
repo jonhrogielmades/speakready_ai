@@ -2353,7 +2353,7 @@ class UserController extends Controller
  $profile->save();
  }
 
- public function coach()
+ public function coach(Request $request)
  {
  if (! Setting::enabled('aic_enable')) {
  return redirect()->route('dashboard')->with('error', 'The AI coach is currently disabled by the administrator.');
@@ -2371,7 +2371,19 @@ class UserController extends Controller
  ->orderBy('updated_at', 'desc')
  ->get();
 
- return $this->mobileView('user.coach', compact('recentConversations', 'olderConversations'));
+  $coachReviewHandoffPrompt = null;
+  $coachReviewHandoffAnswerId = null;
+  if ($request->query('review_intent') === 'possible_answer') {
+  $reviewAnswer = $this->coachReviewAnswerPromptFromSavedAnswer($request->query('review_answer_id'));
+  if ($reviewAnswer && trim((string) data_get($reviewAnswer, 'review_guidance.possible_answer', '')) !== '') {
+  $coachReviewHandoffPrompt = "Interview question:\n".$reviewAnswer['question']
+   ."\n\nMy saved answer:\n".$reviewAnswer['answer']
+   ."\n\nPlease give me a possible stronger answer based only on facts in my saved answer. Explain what to improve and what I must verify before adding new details.";
+  $coachReviewHandoffAnswerId = (int) $reviewAnswer['answer_id'];
+  }
+  }
+
+  return $this->mobileView('user.coach', compact('recentConversations', 'olderConversations', 'coachReviewHandoffPrompt', 'coachReviewHandoffAnswerId'));
  }
 
  public function coachTranscribe(Request $request)
@@ -2461,7 +2473,7 @@ class UserController extends Controller
  $maxAttachmentKilobytes = SystemSettings::uploadMaxKilobytes();
 
  $validated = $request->validate([
- 'message' => ['nullable', 'string', 'max:10000', 'required_without_all:coach_attachments,review_answer_id'],
+  'message' => ['nullable', 'string', 'max:30000', 'required_without_all:coach_attachments,review_answer_id'],
  'history' => ['nullable', 'array'],
  'conversation_id' => ['nullable', 'integer'],
  'review_answer_id' => ['nullable', 'integer', 'min:1'],
@@ -2684,6 +2696,10 @@ class UserController extends Controller
 
  private function coachConversationTitle(string $message): string
  {
+  if (str_starts_with($message, "Interview question:\n") && str_contains($message, "\n\nMy saved answer:\n")) {
+  return 'Possible Answer Coaching';
+  }
+
  if ($this->coachReviewAnswerPrompt($message)) {
  return 'Answer Review Coaching';
  }
@@ -2900,8 +2916,8 @@ class UserController extends Controller
  }
 
  return [
- 'question' => Str::limit($question, 1200, ''),
- 'answer' => Str::limit($savedAnswer, 5000, ''),
+  'question' => $question,
+  'answer' => $savedAnswer,
  'review_guidance' => $guidance,
  'source' => 'detailed_review',
  'answer_id' => (int) $answer->id,
@@ -2941,6 +2957,12 @@ class UserController extends Controller
 
  private function coachReviewAnswerAiMessage(array $reviewAnswerPrompt, string $userRequest = ''): string
  {
+  $handoffPrefix = "Interview question:\n".($reviewAnswerPrompt['question']?? '')
+   ."\n\nMy saved answer:\n".($reviewAnswerPrompt['answer']?? '')."\n\n";
+  if (str_starts_with($userRequest, $handoffPrefix)) {
+  $userRequest = trim(substr($userRequest, strlen($handoffPrefix)));
+  }
+
  $payload = json_encode([
  'handoff_source' => $reviewAnswerPrompt['source']?? 'answer_review',
  'saved_answer_id' => $reviewAnswerPrompt['answer_id']?? null,
