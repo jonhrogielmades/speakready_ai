@@ -413,12 +413,13 @@ class AiCoachDeveloperCreditsTest extends TestCase
         $question = Question::create([
             'category_id' => $category->id,
             'interview_session_id' => $session->id,
-            'question_text' => "Describe your customer's <support handoff> issue and how you improved it?",
+            'question_text' => "Describe your customer's <support handoff> issue and how you improved it? "
+                .str_repeat('What happened next? ', 800),
             'type' => 'Behavioral',
             'difficulty' => 'medium',
         ]);
         $answerText = 'I mapped the support handoff issue, documented missed approvals, coordinated the checklist update, and confirmed the final handoff result with my supervisor. '
-            .str_repeat('I recorded each missed approval and checked the updated handoff with my supervisor. ', 75)
+            .str_repeat('I recorded each missed approval and checked the updated handoff with my supervisor. ', 180)
             .'I confirmed the final saved handoff result at the end.';
         $this->assertGreaterThan(5000, mb_strlen($answerText));
         $possibleAnswer = 'I mapped the support handoff issue. I documented missed approvals and coordinated the checklist update. I confirmed the final handoff result with my supervisor.';
@@ -457,7 +458,10 @@ class AiCoachDeveloperCreditsTest extends TestCase
             $this->assertMatchesRegularExpression('/const serverPrompt = ([^\r\n]+);/', $html, $layout);
             preg_match('/const serverPrompt = ([^\r\n]+);/', $html, $matches);
             $prompt = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
-            $this->assertStringStartsWith("Interview question:\n{$question->question_text}\n\nMy saved answer:\n{$answerText}\n\nPlease give me a possible stronger answer", $prompt, $layout);
+            $this->assertGreaterThan(30000, mb_strlen($prompt), $layout);
+            $expectedPrompt = "Interview question:\n".trim($question->question_text)
+                ."\n\nMy saved answer:\n{$answerText}\n\nPlease give me a possible stronger answer based only on facts in my saved answer. Explain what to improve and what I must verify before adding new details.";
+            $this->assertSame(hash('sha256', $expectedPrompt), hash('sha256', $prompt), $layout);
             $this->assertStringContainsString('Explain what to improve', $prompt, $layout);
             $this->assertStringNotContainsString('<support handoff>', $html, $layout);
             $this->assertMatchesRegularExpression('/const serverAnswerId = ([^\r\n]+);/', $html, $layout);
@@ -478,7 +482,7 @@ class AiCoachDeveloperCreditsTest extends TestCase
 
             return str_contains($latest, 'SPEAKREADY ANSWER REVIEW HANDOFF JSON')
                 && str_contains($latest, '"saved_user_answer":"'.$answerText.'"')
-                && str_contains($latest, $question->question_text)
+                && str_contains($latest, trim($question->question_text))
                 && str_contains($latest, '"possible_answer":"'.$possibleAnswer.'"')
                 && str_contains($latest, 'provider-written practice draft')
                 && str_contains($latest, 'Please give me a possible stronger answer');

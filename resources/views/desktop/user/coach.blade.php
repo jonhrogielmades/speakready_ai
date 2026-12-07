@@ -1030,7 +1030,7 @@
                     url.searchParams.delete('review_prompt');
                     try { window.history.replaceState({}, document.title, url.toString()); } catch (error) {}
                     try { window.sessionStorage.removeItem(storageKey); } catch (error) {}
-                    return String(prompt || '').trim().slice(0, 30000);
+                    return String(prompt || '').trim();
                 }
                 prompt = url.searchParams.get('review_prompt') || '';
                 if (prompt) {

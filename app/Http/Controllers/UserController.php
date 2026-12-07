@@ -2471,9 +2471,16 @@ class UserController extends Controller
  $allowedAttachmentExtensions = self::COACH_ATTACHMENT_ALLOWED_EXTENSIONS;
  }
  $maxAttachmentKilobytes = SystemSettings::uploadMaxKilobytes();
+  $reviewAnswerIdForLimit = filter_var($request->input('review_answer_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+  $hasOwnedReviewAnswer = $reviewAnswerIdForLimit !== false
+   && InterviewAnswer::query()
+   ->whereKey($reviewAnswerIdForLimit)
+   ->whereIn('interview_session_id', InterviewSession::query()->select('id')->where('user_id', Auth::id()))
+   ->exists();
+  $maxMessageLength = $hasOwnedReviewAnswer? 100000: 10000;
 
  $validated = $request->validate([
-  'message' => ['nullable', 'string', 'max:30000', 'required_without_all:coach_attachments,review_answer_id'],
+  'message' => ['nullable', 'string', 'max:'.$maxMessageLength, 'required_without_all:coach_attachments,review_answer_id'],
  'history' => ['nullable', 'array'],
  'conversation_id' => ['nullable', 'integer'],
  'review_answer_id' => ['nullable', 'integer', 'min:1'],
