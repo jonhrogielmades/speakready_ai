@@ -18,8 +18,6 @@
         && ! in_array($providerKey, ['local', 'localmodel'], true)
         && \App\Services\AIService::providerIsSupported($providerKey);
 
-    $providerNames = ['openai' => 'OpenAI', 'gemini' => 'Gemini', 'groq' => 'Groq', 'cohere' => 'Cohere'];
-    $providerName = $providerNames[$providerKey] ?? ucfirst($providerKey);
     $strengths = review_feedback_without_question_text(trim((string) ($savedFeedback?->strengths ?? '')));
     $weaknesses = review_feedback_without_question_text(trim((string) ($savedFeedback?->weaknesses ?? '')));
     $suggestions = review_feedback_without_question_text(trim((string) ($savedFeedback?->improvement_suggestions ?? '')));
@@ -72,7 +70,6 @@
 <section class="review-quick-panel premium-panel animate-fade-up" aria-labelledby="ai-feedback-review-title" style="animation-delay:.1s;">
     <div class="review-quick-head">
         <div>
-            <div class="review-kicker">Provider session summary · {{ $providerName }}</div>
             <h4 id="ai-feedback-review-title" style="margin:0 0 .35rem;color:var(--tx);font-weight:800;">AI Feedback Review</h4>
             <span style="color:var(--tx3);font-size:.88rem;">Overall Review · Provider response validated against your saved answers</span>
         </div>
