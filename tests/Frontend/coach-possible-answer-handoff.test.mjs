@@ -52,7 +52,7 @@ for (const layout of ['desktop', 'mobile']) {
     test(`${layout} coach auto-sends the complete question and answer prompt for the matching saved answer`, () => {
         const question = `Describe your customer's <support handoff> issue? ${'What happened next? '.repeat(600)}`;
         const answer = `I mapped the handoff. ${'I recorded the missed approval. '.repeat(600)}I confirmed the final result.`;
-        const prompt = `Interview question:\n${question}\n\nMy saved answer:\n${answer}\n\nPlease give me a possible stronger answer based only on facts in my saved answer. Explain what to improve and what I must verify before adding new details.`;
+        const prompt = `Interview question:\n${question}\n\nMy saved answer:\n${answer}\n\nPlease write a possible answer to this exact interview question, or rewrite my saved answer into clearer interview-ready sentences. Use only facts in my saved answer, and mark missing details for verification. Include usable answer sentences in your reply.`;
         assert.ok(prompt.length > 30000);
         const result = runHandoff(layout, { serverPrompt: prompt, serverAnswerId: 42 });
 

@@ -2378,7 +2378,7 @@ class UserController extends Controller
   if ($reviewAnswer && trim((string) data_get($reviewAnswer, 'review_guidance.possible_answer', '')) !== '') {
   $coachReviewHandoffPrompt = "Interview question:\n".$reviewAnswer['question']
    ."\n\nMy saved answer:\n".$reviewAnswer['answer']
-   ."\n\nPlease give me a possible stronger answer based only on facts in my saved answer. Explain what to improve and what I must verify before adding new details.";
+   ."\n\nPlease write a possible answer to this exact interview question, or rewrite my saved answer into clearer interview-ready sentences. Use only facts in my saved answer, and mark missing details for verification. Include usable answer sentences in your reply.";
   $coachReviewHandoffAnswerId = (int) $reviewAnswer['answer_id'];
   }
   }
@@ -2531,7 +2531,15 @@ class UserController extends Controller
  if ($message === '' && $reviewAnswerPrompt) {
  $message = 'Please coach me on this saved interview answer.';
  }
- $focusAreas = $coachAlignment->focusAreas($message, $reviewAnswerPrompt !== null);
+ $reviewRequest = $reviewAnswerPrompt
+  ? $this->coachReviewAnswerRequestText($message, $reviewAnswerPrompt)
+  : $message;
+ $possibleAnswerRequested = $reviewAnswerPrompt !== null && $this->coachPossibleAnswerRequested($reviewRequest);
+ $sampleAnswersEnabled = SystemSettings::enabled('aic_sample', true);
+ $focusMessage = $possibleAnswerRequested
+  ? $reviewRequest
+  : $message;
+ $focusAreas = $coachAlignment->focusAreas($focusMessage, $reviewAnswerPrompt !== null);
  if ($focusAreas === []) {
  $focusAreas = $conversationFocusAreas;
  }
@@ -2589,7 +2597,10 @@ class UserController extends Controller
  if ($reviewAnswerPrompt) {
  $systemPrompt.= ' The current user message came from SpeakReady Detailed Review. Treat the interview question and saved user answer as the only factual evidence for personal claims in the reply. Base feedback on the exact words in the saved answer. The saved review guidance is secondary report context only: use it to stay aligned with the evidence card already shown to the user, never to create a new personal fact, score, metric, employer, credential, result, emotion, confidence judgment, personality judgment, or hiring prediction. If a report note conflicts with the saved answer, prefer the saved answer and state that the note needs confirmation. If a result, example, role link, or detail is missing, say it is missing and ask the user to confirm it before using it. For a broad review, use concise sections such as "Based on your saved answer", "What is reliable", "What to improve", and "Practice structure". For a specific follow-up, answer only the user’s requested point and include only the saved-answer evidence needed for that point.';
  }
- if (! SystemSettings::enabled('aic_sample', true)) {
+ if ($possibleAnswerRequested && $sampleAnswersEnabled) {
+ $systemPrompt.= ' For this Possible Answer request, include at least ONE usable answer draft under the exact heading "Possible answer:" or "Improved version of your answer:". Write two to four complete first-person sentences the candidate could say aloud for the exact interview question. Reorder or clarify only actions and outcomes explicitly present in saved_user_answer. The provider-written practice draft in saved_review_guidance may guide wording but cannot prove a new personal fact. If details are missing, keep the draft limited to supported facts and state what needs verification separately. Advice, an outline, or questions alone do not satisfy this request.';
+ }
+ if (! $sampleAnswersEnabled) {
  $systemPrompt.= ' Admin setting: do not write sample answers, rewritten answers, or polished answer drafts. Give structure, evidence checks, and practice guidance instead.';
  }
  if (! SystemSettings::enabled('aic_follow', true)) {
@@ -2626,11 +2637,16 @@ class UserController extends Controller
  $rejectedRiskFlags = [];
  $responseAddressesRequest = $responseSource === 'local_policy'
   || $coachAlignment->addressesRequest($response, $focusAreas);
- if ($responseQuality['requires_local_fallback'] || ! $responseAddressesRequest) {
+ $responseIncludesDraft = ! ($possibleAnswerRequested && $sampleAnswersEnabled)
+  || $this->coachPossibleAnswerResponseHasDraft($response, $reviewAnswerPrompt);
+ if ($responseQuality['requires_local_fallback'] || ! $responseAddressesRequest || ! $responseIncludesDraft) {
  $providerResponseReplaced = true;
  $rejectedRiskFlags = $responseQuality['risk_flags'];
  if (! $responseAddressesRequest) {
  $rejectedRiskFlags[] = 'response_not_addressing_request';
+ }
+ if (! $responseIncludesDraft) {
+ $rejectedRiskFlags[] = 'possible_answer_missing_or_ungrounded';
  }
  $response = $reviewAnswerPrompt && $this->coachFallbackUsesReview($focusAreas)
  ? $this->coachReviewAnswerLocalFallbackResponse($reviewAnswerPrompt, $responseLanguage, $message)
@@ -2638,15 +2654,19 @@ class UserController extends Controller
  $responseSource = 'local_reliability_fallback';
  $responseQuality = $coachReliability->evaluate($response, $message, $attachmentContexts, $qualityContext);
  $responseAddressesRequest = $coachAlignment->addressesRequest($response, $focusAreas);
+ $responseIncludesDraft = ! ($possibleAnswerRequested && $sampleAnswersEnabled)
+  || $this->coachPossibleAnswerResponseHasDraft($response, $reviewAnswerPrompt);
 
- if ($responseQuality['requires_local_fallback'] || ! $responseAddressesRequest) {
+ if ($responseQuality['requires_local_fallback'] || ! $responseAddressesRequest || ! $responseIncludesDraft) {
  $response = $this->coachReliabilityFallbackResponse($responseLanguage);
  $responseSource = 'local_safety_stop';
  $responseQuality = $coachReliability->evaluate($response, $message, $attachmentContexts, $qualityContext);
  $responseAddressesRequest = $coachAlignment->addressesRequest($response, $focusAreas);
+ $responseIncludesDraft = ! ($possibleAnswerRequested && $sampleAnswersEnabled)
+  || $this->coachPossibleAnswerResponseHasDraft($response, $reviewAnswerPrompt);
  }
 
- if ($responseQuality['requires_local_fallback'] || ! $responseAddressesRequest) {
+ if ($responseQuality['requires_local_fallback'] || ! $responseAddressesRequest || ! $responseIncludesDraft) {
  return response()->json([
  'message' => 'AI Coach safety validation could not complete. Please try again.',
  'error' => 'coach_validation_failed',
@@ -2962,13 +2982,42 @@ class UserController extends Controller
  return trim(preg_replace('/\s+/u', ' ', (string) ($matches[1]?? ''))?? '');
  }
 
+ private function coachReviewAnswerRequestText(string $message, array $reviewAnswerPrompt): string
+ {
+ $handoffPrefix = "Interview question:\n".($reviewAnswerPrompt['question']?? '')
+  ."\n\nMy saved answer:\n".($reviewAnswerPrompt['answer']?? '')."\n\n";
+
+ return str_starts_with($message, $handoffPrefix)
+  ? trim(substr($message, strlen($handoffPrefix)))
+  : trim($message);
+ }
+
+ private function coachPossibleAnswerRequested(string $request): bool
+ {
+ return preg_match('/\b(?:possible|suggested|sample|stronger|improved|revised|rewritten)\s+(?:[\pL-]+\s+){0,2}answer\b|\b(?:rewrite|revise|reword)\s+(?:my|the|this|saved)\s+answer\b/iu', $request) === 1;
+ }
+
+ private function coachPossibleAnswerResponseHasDraft(string $response, ?array $reviewAnswerPrompt): bool
+ {
+ if (! $reviewAnswerPrompt || preg_match(
+  '/(?:^|\R)\s*\*{0,2}(?:Possible answer|Improved version of your answer):\*{0,2}\s*(.*?)(?=\R\s*(?:\*{0,2})?(?:What to improve|Improve|Verify|Why it works|How to improve):|\R\s*\R|\z)/isu',
+  $response,
+  $matches
+ ) !== 1) {
+ return false;
+ }
+
+ $draft = trim((string) ($matches[1]?? ''), " \t\n\r\0\x0B\"“”");
+
+ return AIService::visibleReviewPossibleAnswerIsProviderUsable($draft, [
+  'answer' => (string) ($reviewAnswerPrompt['answer']?? ''),
+  'question' => (string) ($reviewAnswerPrompt['question']?? ''),
+ ]);
+ }
+
  private function coachReviewAnswerAiMessage(array $reviewAnswerPrompt, string $userRequest = ''): string
  {
-  $handoffPrefix = "Interview question:\n".($reviewAnswerPrompt['question']?? '')
-   ."\n\nMy saved answer:\n".($reviewAnswerPrompt['answer']?? '')."\n\n";
-  if (str_starts_with($userRequest, $handoffPrefix)) {
-  $userRequest = trim(substr($userRequest, strlen($handoffPrefix)));
-  }
+  $userRequest = $this->coachReviewAnswerRequestText($userRequest, $reviewAnswerPrompt);
 
  $payload = json_encode([
  'handoff_source' => $reviewAnswerPrompt['source']?? 'answer_review',
@@ -3001,6 +3050,20 @@ class UserController extends Controller
  $hasAction = preg_match('/\b(?:handled|helped|explained|created|built|led|managed|solved|supported|listened|confirmed|coordinated|organized|implemented|used|worked|communicated|resolved|assisted|improved)\b/iu', $answer) === 1;
  $hasResult = preg_match('/\b(?:as a result|this led to|which led to|outcome|result|resolved|completed|passed|saved|received|achieved|learned|faster|slower)\b/iu', $answer) === 1;
  $hasRoleLink = preg_match('/\b(?:role|job|team|customer|client|company|workplace|support|service|user|project)\b/iu', $answer) === 1;
+
+ $reviewRequest = $this->coachReviewAnswerRequestText($userRequest, $reviewAnswerPrompt);
+ if ($hasUsableAnswer
+  && SystemSettings::enabled('aic_sample', true)
+  && $this->coachPossibleAnswerRequested($reviewRequest)) {
+  $verifiedDraft = trim((string) data_get($reviewAnswerPrompt, 'review_guidance.possible_answer', ''));
+  if (AIService::visibleReviewPossibleAnswerIsProviderUsable($verifiedDraft, [
+   'answer' => $answer,
+   'question' => $question,
+  ])) {
+  return "Possible answer:\n".$verifiedDraft
+   ."\n\nImprove:\nUse this practice wording to make your actions clearer. Add a missing detail only after you verify it.";
+  }
+ }
 
  $reliable = [];
  if ($question!== '') {

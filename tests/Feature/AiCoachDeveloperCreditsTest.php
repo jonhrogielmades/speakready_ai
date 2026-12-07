@@ -10,6 +10,7 @@ use App\Models\InterviewAnswer;
 use App\Models\InterviewAnswerProviderReview;
 use App\Models\InterviewSession;
 use App\Models\Question;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\DetailedFeedbackReviewService;
 use App\Services\PreparedAnswerReviewService;
@@ -460,9 +461,9 @@ class AiCoachDeveloperCreditsTest extends TestCase
             $prompt = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
             $this->assertGreaterThan(30000, mb_strlen($prompt), $layout);
             $expectedPrompt = "Interview question:\n".trim($question->question_text)
-                ."\n\nMy saved answer:\n{$answerText}\n\nPlease give me a possible stronger answer based only on facts in my saved answer. Explain what to improve and what I must verify before adding new details.";
+                ."\n\nMy saved answer:\n{$answerText}\n\nPlease write a possible answer to this exact interview question, or rewrite my saved answer into clearer interview-ready sentences. Use only facts in my saved answer, and mark missing details for verification. Include usable answer sentences in your reply.";
             $this->assertSame(hash('sha256', $expectedPrompt), hash('sha256', $prompt), $layout);
-            $this->assertStringContainsString('Explain what to improve', $prompt, $layout);
+            $this->assertStringContainsString('Include usable answer sentences in your reply.', $prompt, $layout);
             $this->assertStringNotContainsString('<support handoff>', $html, $layout);
             $this->assertMatchesRegularExpression('/const serverAnswerId = ([^\r\n]+);/', $html, $layout);
             preg_match('/const serverAnswerId = ([^\r\n]+);/', $html, $idMatches);
@@ -485,17 +486,22 @@ class AiCoachDeveloperCreditsTest extends TestCase
                 && str_contains($latest, trim($question->question_text))
                 && str_contains($latest, '"possible_answer":"'.$possibleAnswer.'"')
                 && str_contains($latest, 'provider-written practice draft')
-                && str_contains($latest, 'Please give me a possible stronger answer');
+                && str_contains($latest, 'Please write a possible answer to this exact interview question');
         });
     }
 
     public function test_possible_answer_handoff_uses_verified_final_provider_text_as_coaching_context(): void
     {
-        Http::fake(['*' => Http::response([
-            'choices' => [[
-                'message' => ['content' => 'The practice draft keeps your documented actions. Add a result only if you can verify it.'],
-            ]],
-        ], 200)]);
+        $spokenDraft = "Possible answer:\nI mapped the support handoff issue and documented missed approvals. I coordinated the checklist update. I confirmed the final handoff result with my supervisor.\n\nImprove: Keep these verified actions in order when speaking.";
+        $providerReply = $spokenDraft;
+        $providerStatus = 200;
+        Http::fake(function () use (&$providerReply, &$providerStatus) {
+            return Http::response([
+                'choices' => [[
+                    'message' => ['content' => $providerReply],
+                ]],
+            ], $providerStatus);
+        });
 
         AiProvider::create([
             'name' => 'OpenAI',
@@ -552,11 +558,19 @@ class AiCoachDeveloperCreditsTest extends TestCase
         ]]);
         $this->assertTrue($service->answerReviewProviderState($answer->fresh('question'))['possible_answer_ready']);
 
-        $this->actingAs($user)->postJson(route('user.coach.chat'), [
-            'message' => 'Please explain the Possible Answer for this interview question and how I can improve my saved answer without inventing experience or results.',
+        $fullPrompt = "Interview question:\n{$question->question_text}\n\nMy saved answer:\n{$answerText}\n\nPlease write a possible answer to this exact interview question, or rewrite my saved answer into clearer interview-ready sentences. Use only facts in my saved answer, and mark missing details for verification. Include usable answer sentences in your reply.";
+        $request = [
+            'message' => $fullPrompt,
             'review_answer_id' => $answer->id,
             'history' => [],
-        ])->assertOk();
+        ];
+        $response = $this->actingAs($user)->postJson(route('user.coach.chat'), $request);
+        $response->assertOk()
+            ->assertJsonPath('response', $spokenDraft)
+            ->assertJsonPath('response_quality.response_source', 'ai_provider');
+        $this->assertStringContainsString('Possible answer:', $spokenDraft);
+        $this->assertStringContainsString('I mapped the support handoff issue', $spokenDraft);
+        $this->assertStringNotContainsString('international award', $spokenDraft);
 
         Http::assertSent(function ($request) use ($answerText, $possibleAnswer): bool {
             $messages = (array) ($request->data()['messages'] ?? []);
@@ -566,6 +580,41 @@ class AiCoachDeveloperCreditsTest extends TestCase
                 && str_contains($latest, '"possible_answer":"'.$possibleAnswer.'"')
                 && str_contains($latest, 'provider-written practice draft');
         });
+
+        $providerReply = "Improved version of your answer:\nI mapped the support handoff issue and documented missed approvals. I coordinated the checklist update. I confirmed the final handoff result with my supervisor.";
+        $improved = $this->actingAs($user)->postJson(route('user.coach.chat'), $request);
+        $improved->assertOk()
+            ->assertJsonPath('response', $providerReply)
+            ->assertJsonPath('response_quality.response_source', 'ai_provider');
+        $this->assertStringNotContainsString('Possible answer:', (string) $improved->json('response'));
+
+        $providerStatus = 500;
+        $unavailable = $this->actingAs($user)->postJson(route('user.coach.chat'), $request);
+        $unavailable->assertOk()->assertJsonPath('response_quality.response_source', 'local_provider_fallback');
+        $fallbackDraft = (string) $unavailable->json('response');
+        $this->assertStringContainsString('Possible answer:', $fallbackDraft);
+        $this->assertMatchesRegularExpression('/Possible answer:\s*(?:I\b[^.!?]*[.!?]\s*){2,}/u', $fallbackDraft);
+        $this->assertStringContainsString('I mapped the support handoff issue', $fallbackDraft);
+        $this->assertStringContainsString('coordinated the checklist update', $fallbackDraft);
+        $this->assertStringNotContainsString('international award', $fallbackDraft);
+
+        $providerStatus = 200;
+        $providerReply = 'Possible answer: I earned an international award for fixing this handoff. I increased revenue by 90%.';
+        $unsafe = $this->actingAs($user)->postJson(route('user.coach.chat'), $request);
+        $unsafe->assertOk()->assertJsonPath('response_quality.response_source', 'local_reliability_fallback');
+        $safeDraft = (string) $unsafe->json('response');
+        $this->assertStringContainsString('Possible answer:', $safeDraft);
+        $this->assertMatchesRegularExpression('/Possible answer:\s*(?:I\b[^.!?]*[.!?]\s*){2,}/u', $safeDraft);
+        $this->assertStringContainsString('I mapped the support handoff issue', $safeDraft);
+        $this->assertStringNotContainsString('international award', $safeDraft);
+        $this->assertStringNotContainsString('90%', $safeDraft);
+
+        Setting::create(['key' => 'aic_sample', 'value' => 'false', 'type' => 'boolean', 'group' => 'ai_coach']);
+        $providerStatus = 500;
+        $disabled = $this->actingAs($user)->postJson(route('user.coach.chat'), $request);
+        $disabled->assertOk();
+        $this->assertStringNotContainsString('Possible answer:', (string) $disabled->json('response'));
+        $this->assertStringNotContainsString('Improved version of your answer:', (string) $disabled->json('response'));
     }
 
     public function test_possible_answer_handoff_cannot_read_another_users_saved_answer(): void
