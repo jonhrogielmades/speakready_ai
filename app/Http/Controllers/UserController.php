@@ -2373,7 +2373,7 @@ class UserController extends Controller
 
   $coachReviewHandoffPrompt = null;
   $coachReviewHandoffAnswerId = null;
-  if ($request->query('review_intent') === 'possible_answer') {
+  if ($request->query('review_intent') === 'possible_answer' && SystemSettings::enabled('aic_sample', true)) {
   $reviewAnswer = $this->coachReviewAnswerPromptFromSavedAnswer($request->query('review_answer_id'));
   if ($reviewAnswer && trim((string) data_get($reviewAnswer, 'review_guidance.possible_answer', '')) !== '') {
   $coachReviewHandoffPrompt = "Interview question:\n".$reviewAnswer['question']
@@ -2525,9 +2525,24 @@ class UserController extends Controller
  }
  $reviewAnswerId = $validated['review_answer_id']
   ?? ($continueReview? $previousReviewAnswerId: null);
- $reviewAnswerPrompt = $this->coachReviewAnswerPromptFromSavedAnswer($reviewAnswerId)
+ $reviewAnswerPromptFromId = $this->coachReviewAnswerPromptFromSavedAnswer($reviewAnswerId);
+ if (isset($validated['review_answer_id']) && ! $reviewAnswerPromptFromId) {
+  return response()->json([
+  'message' => 'This saved interview review is no longer available. Reload the review and try again.',
+  'error' => 'review_answer_unavailable',
+  ], 409);
+ }
+ $reviewAnswerPrompt = $reviewAnswerPromptFromId
   ?? $this->coachReviewAnswerPrompt($message)
   ?? ($continueReview? $previousReviewPrompt: null);
+ if (isset($validated['review_answer_id']) && preg_match('/^\s*Interview question\s*:/iu', $message) === 1
+  && (! $reviewAnswerPromptFromId
+   || ! str_starts_with($message, $this->coachReviewAnswerHandoffPrefix($reviewAnswerPromptFromId)))) {
+  return response()->json([
+  'message' => 'This saved interview answer changed. Reload the review and try again.',
+  'error' => 'review_answer_changed',
+  ], 409);
+ }
  if ($message === '' && $reviewAnswerPrompt) {
  $message = 'Please coach me on this saved interview answer.';
  }
@@ -2674,6 +2689,27 @@ class UserController extends Controller
  }
 
  $responseQuality['status'] = 'repaired';
+ }
+
+ if ($possibleAnswerRequested && $sampleAnswersEnabled) {
+ $validatedDraft = $this->coachPossibleAnswerValidatedDraft($response, $reviewAnswerPrompt);
+ if ($validatedDraft === null) {
+ return response()->json([
+  'message' => 'AI Coach could not verify a possible answer. Please try again.',
+  'error' => 'coach_validation_failed',
+ ], 503);
+ }
+ $previousQualityStatus = $responseQuality['status'];
+ $response = $validatedDraft['heading'].":\n".$validatedDraft['text'];
+ $responseQuality = $coachReliability->evaluate($response, $message, $attachmentContexts, $qualityContext);
+ $responseAddressesRequest = $coachAlignment->addressesRequest($response, $focusAreas);
+ if ($responseQuality['requires_local_fallback'] || ! $responseAddressesRequest) {
+ return response()->json([
+  'message' => 'AI Coach could not verify a possible answer. Please try again.',
+  'error' => 'coach_validation_failed',
+ ], 503);
+ }
+ $responseQuality['status'] = $previousQualityStatus;
  }
 
  $responseQuality['response_source'] = $responseSource;
@@ -2882,17 +2918,22 @@ class UserController extends Controller
  }
 
  $questionModel = $answer->question_id
-  ? Question::query()->find($answer->question_id)
+  ? Question::query()
+   ->whereKey($answer->question_id)
+   ->where(fn ($query) => $query
+    ->where('interview_session_id', $session->id)
+    ->orWhereNull('interview_session_id'))
+   ->first()
   : null;
  $question = trim((string) data_get($questionModel, 'question_text', ''));
+ if ($question === '') {
+  return null;
+ }
  $savedAnswer = trim((string) ($answer->answer_text?? ''));
  if ($savedAnswer === '') {
  $savedAnswer = trim((string) ($answer->delivery_transcript?? ''));
  }
 
- if ($question === '') {
- $question = 'Question text unavailable.';
- }
  if ($savedAnswer === '') {
  $savedAnswer = 'No answer text was saved for this response.';
  }
@@ -2984,12 +3025,17 @@ class UserController extends Controller
 
  private function coachReviewAnswerRequestText(string $message, array $reviewAnswerPrompt): string
  {
- $handoffPrefix = "Interview question:\n".($reviewAnswerPrompt['question']?? '')
-  ."\n\nMy saved answer:\n".($reviewAnswerPrompt['answer']?? '')."\n\n";
+ $handoffPrefix = $this->coachReviewAnswerHandoffPrefix($reviewAnswerPrompt);
 
  return str_starts_with($message, $handoffPrefix)
   ? trim(substr($message, strlen($handoffPrefix)))
   : trim($message);
+ }
+
+ private function coachReviewAnswerHandoffPrefix(array $reviewAnswerPrompt): string
+ {
+ return "Interview question:\n".($reviewAnswerPrompt['question']?? '')
+  ."\n\nMy saved answer:\n".($reviewAnswerPrompt['answer']?? '')."\n\n";
  }
 
  private function coachPossibleAnswerRequested(string $request): bool
@@ -2999,20 +3045,30 @@ class UserController extends Controller
 
  private function coachPossibleAnswerResponseHasDraft(string $response, ?array $reviewAnswerPrompt): bool
  {
+ return $this->coachPossibleAnswerValidatedDraft($response, $reviewAnswerPrompt) !== null;
+ }
+
+ /** @return array{heading: string, text: string}|null */
+ private function coachPossibleAnswerValidatedDraft(string $response, ?array $reviewAnswerPrompt):?array
+ {
  if (! $reviewAnswerPrompt || preg_match(
-  '/(?:^|\R)\s*\*{0,2}(?:Possible answer|Improved version of your answer):\*{0,2}\s*(.*?)(?=\R\s*(?:\*{0,2})?(?:What to improve|Improve|Verify|Why it works|How to improve):|\R\s*\R|\z)/isu',
+  '/(?:^|\R)\s*\*{0,2}(?<heading>Possible answer|Improved version of your answer):\*{0,2}\s*(?<draft>.*?)(?=\R\s*(?:\*{0,2})?(?:What to improve|Improve|Verify|Why it works|How to improve):|\R\s*\R|\z)/isu',
   $response,
   $matches
  ) !== 1) {
- return false;
+ return null;
  }
 
- $draft = trim((string) ($matches[1]?? ''), " \t\n\r\0\x0B\"“”");
+ $draft = trim((string) ($matches['draft']?? ''), " \t\n\r\0\x0B\"“”");
 
- return AIService::visibleReviewPossibleAnswerIsProviderUsable($draft, [
+ if (! AIService::visibleReviewPossibleAnswerIsProviderUsable($draft, [
   'answer' => (string) ($reviewAnswerPrompt['answer']?? ''),
   'question' => (string) ($reviewAnswerPrompt['question']?? ''),
- ]);
+ ])) {
+ return null;
+ }
+
+ return ['heading' => (string) $matches['heading'], 'text' => $draft];
  }
 
  private function coachReviewAnswerAiMessage(array $reviewAnswerPrompt, string $userRequest = ''): string

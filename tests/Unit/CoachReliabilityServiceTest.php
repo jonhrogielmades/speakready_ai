@@ -236,6 +236,36 @@ class CoachReliabilityServiceTest extends TestCase
         $this->assertContains('unsupported_score_claim', $score['risk_flags']);
     }
 
+    public function test_an_unsupported_achievement_cannot_hide_in_grounded_review_advice(): void
+    {
+        $answer = 'I mapped the support handoff issue and documented missed approvals. I coordinated the checklist update.';
+        $service = new CoachReliabilityService;
+        foreach ([
+            'You mapped the support handoff issue and earned an international award.',
+            'You mapped the support handoff issue and used Salesforce.',
+        ] as $unsupportedClaim) {
+            $response = "Possible answer:\nI mapped the support handoff issue and documented missed approvals. I coordinated the checklist update.\n\nImprove:\n{$unsupportedClaim}";
+            $result = $service->evaluate(
+                $response,
+                "Interview question:\nHow did you improve a support handoff?\n\nMy saved answer:\n{$answer}\n\nPlease improve my answer.",
+                [],
+                ['review_answer' => $answer],
+            );
+
+            $this->assertSame('blocked', $result['status'], $unsupportedClaim);
+            $this->assertContains('unsupported_personal_fact', $result['risk_flags'], $unsupportedClaim);
+        }
+
+        $supportedAnswer = $answer.' I earned an international award.';
+        $supported = $service->evaluate(
+            'You mapped the support handoff issue and earned an international award.',
+            $supportedAnswer,
+            [],
+            ['review_answer' => $supportedAnswer],
+        );
+        $this->assertSame('passed', $supported['status']);
+    }
+
     public function test_contracted_and_supported_language_guarantees_are_rejected(): void
     {
         $service = new CoachReliabilityService;

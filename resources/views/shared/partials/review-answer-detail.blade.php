@@ -29,6 +29,7 @@
  }
  $feedbackReady = (bool) ($providerReview['feedback_ready'] ?? false);
  $possibleAnswerReady = (bool) ($providerReview['possible_answer_ready'] ?? false);
+ $sampleAnswersEnabled = \App\Support\SystemSettings::enabled('aic_sample', true);
  $answerWasSkipped = (bool) ($providerReview['skipped'] ?? false);
  $possibleAnswerNeedsMoreDetail = $feedbackReady && (bool) ($providerReview['insufficient'] ?? false);
  $awaitingProviderReview = ! $reviewEndedEarly && ! $providerReviewVerified && ! $preparedReviewReady;
@@ -73,7 +74,7 @@
  @endif
  @if(! $reviewEndedEarly)
  <div class="review-possible-answer-action">
- @if($possibleAnswerReady && ($providerReviewVerified || $preparedReviewReady))
+ @if($possibleAnswerReady && ($providerReviewVerified || $preparedReviewReady) && $sampleAnswersEnabled)
  <form method="GET" action="{{ route('user.coach') }}">
  <input type="hidden" name="review_intent" value="possible_answer">
  <input type="hidden" name="review_answer_id" value="{{ $answer->id }}">
@@ -81,6 +82,8 @@
  <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Possible Answer
  </button>
  </form>
+ @elseif($possibleAnswerReady && ! $sampleAnswersEnabled)
+ <p class="review-possible-answer-status" role="status">Possible answers are currently disabled by the administrator.</p>
  @else
  <p class="review-possible-answer-status" @if(! $possibleAnswerNeedsMoreDetail && ! $answerWasSkipped) role="status" @endif>{{ $possibleAnswer }}</p>
  @endif

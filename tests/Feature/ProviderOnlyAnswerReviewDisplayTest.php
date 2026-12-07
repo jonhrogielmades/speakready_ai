@@ -7,6 +7,7 @@ use App\Models\InterviewAnswer;
 use App\Models\InterviewAnswerProviderReview;
 use App\Models\InterviewSession;
 use App\Models\Question;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\PreparedAnswerReviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -98,6 +99,20 @@ class ProviderOnlyAnswerReviewDisplayTest extends TestCase
             $button = $xpath->query('./button', $form)->item(0);
             $this->assertSame('submit', $button->getAttribute('type'));
             $this->assertSame('Possible Answer', trim($button->textContent));
+        }
+    }
+
+    public function test_disabled_sample_answers_show_a_status_instead_of_a_coach_button_on_desktop_and_mobile(): void
+    {
+        [$user, $session, $answer] = $this->fixture();
+        $this->verifyPreparedProviderNarrative($answer);
+        Setting::create(['key' => 'aic_sample', 'value' => 'false', 'type' => 'boolean', 'group' => 'ai_coach']);
+
+        foreach (['desktop', 'mobile'] as $layout) {
+            $html = $this->reviewHtml($user, $session, $layout);
+            $this->assertStringContainsString('Possible answers are currently disabled by the administrator.', $html);
+            $this->assertStringNotContainsString('class="review-possible-answer-button"', $html);
+            $this->assertStringNotContainsString(self::POSSIBLE, $html);
         }
     }
 

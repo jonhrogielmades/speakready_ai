@@ -488,11 +488,33 @@ class AiCoachDeveloperCreditsTest extends TestCase
                 && str_contains($latest, 'provider-written practice draft')
                 && str_contains($latest, 'Please write a possible answer to this exact interview question');
         });
+
+        $providerCalls = Http::recorded()->count();
+        $savedMessages = ChatbotMessage::count();
+        $answer->update(['answer_text' => 'I only observed the support handoff and did not coordinate the update.']);
+        $this->actingAs($user)->postJson(route('user.coach.chat'), [
+            'message' => $fullPrompt,
+            'review_answer_id' => $answer->id,
+            'history' => [],
+        ])->assertStatus(409)->assertJsonPath('error', 'review_answer_changed');
+        Http::assertSentCount($providerCalls);
+        $this->assertSame($savedMessages, ChatbotMessage::count());
+
+        $answer->update(['answer_text' => $answerText]);
+        $question->update(['question_text' => 'Describe a different support handoff problem.']);
+        $this->actingAs($user)->postJson(route('user.coach.chat'), [
+            'message' => $fullPrompt,
+            'review_answer_id' => $answer->id,
+            'history' => [],
+        ])->assertStatus(409)->assertJsonPath('error', 'review_answer_changed');
+        Http::assertSentCount($providerCalls);
+        $this->assertSame($savedMessages, ChatbotMessage::count());
     }
 
     public function test_possible_answer_handoff_uses_verified_final_provider_text_as_coaching_context(): void
     {
-        $spokenDraft = "Possible answer:\nI mapped the support handoff issue and documented missed approvals. I coordinated the checklist update. I confirmed the final handoff result with my supervisor.\n\nImprove: Keep these verified actions in order when speaking.";
+        $expectedDraft = "Possible answer:\nI mapped the support handoff issue and documented missed approvals. I coordinated the checklist update. I confirmed the final handoff result with my supervisor.";
+        $spokenDraft = $expectedDraft."\n\nImprove: Keep these verified actions in order when speaking.";
         $providerReply = $spokenDraft;
         $providerStatus = 200;
         Http::fake(function () use (&$providerReply, &$providerStatus) {
@@ -566,7 +588,7 @@ class AiCoachDeveloperCreditsTest extends TestCase
         ];
         $response = $this->actingAs($user)->postJson(route('user.coach.chat'), $request);
         $response->assertOk()
-            ->assertJsonPath('response', $spokenDraft)
+            ->assertJsonPath('response', $expectedDraft)
             ->assertJsonPath('response_quality.response_source', 'ai_provider');
         $this->assertStringContainsString('Possible answer:', $spokenDraft);
         $this->assertStringContainsString('I mapped the support handoff issue', $spokenDraft);
@@ -610,6 +632,9 @@ class AiCoachDeveloperCreditsTest extends TestCase
         $this->assertStringNotContainsString('90%', $safeDraft);
 
         Setting::create(['key' => 'aic_sample', 'value' => 'false', 'type' => 'boolean', 'group' => 'ai_coach']);
+        $disabledPage = $this->actingAs($user)->get(route('user.coach').'?review_intent=possible_answer&review_answer_id='.$answer->id)->assertOk();
+        preg_match('/const serverPrompt = ([^\r\n]+);/', $disabledPage->getContent(), $disabledPrompt);
+        $this->assertSame('', json_decode($disabledPrompt[1], true, 512, JSON_THROW_ON_ERROR));
         $providerStatus = 500;
         $disabled = $this->actingAs($user)->postJson(route('user.coach.chat'), $request);
         $disabled->assertOk();
@@ -670,24 +695,86 @@ class AiCoachDeveloperCreditsTest extends TestCase
             'message' => 'Please explain the Possible Answer for this interview question and how I can improve my saved answer without inventing experience or results.',
             'review_answer_id' => $answer->id,
             'history' => [],
-        ])->assertOk();
+        ])->assertStatus(409)->assertJsonPath('error', 'review_answer_unavailable');
 
-        Http::assertSent(function ($request): bool {
-            $requestText = json_encode($request->data(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
-            return ! str_contains($requestText, 'PRIVATE interview question')
-                && ! str_contains($requestText, 'PRIVATE saved answer')
-                && ! str_contains($requestText, 'PRIVATE provider suggestion')
-                && ! str_contains($requestText, 'SPEAKREADY ANSWER REVIEW HANDOFF JSON');
-        });
-        Http::assertNotSent(function ($request): bool {
-            $requestText = json_encode($request->data(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
-            return str_contains($requestText, 'PRIVATE interview question')
-                || str_contains($requestText, 'PRIVATE saved answer')
-                || str_contains($requestText, 'PRIVATE provider suggestion');
-        });
+        Http::assertNothingSent();
         $this->assertNull(ChatbotMessage::query()->where('role', 'user')->latest('id')->first()?->quality_metadata);
+    }
+
+    public function test_possible_answer_handoff_does_not_read_a_question_from_another_users_session(): void
+    {
+        Http::fake(['*' => Http::response([
+            'choices' => [[
+                'message' => ['content' => 'Possible answer: I mapped the handoff issue. I documented missed approvals and coordinated the checklist update.'],
+            ]],
+        ], 200)]);
+
+        AiProvider::create([
+            'name' => 'OpenAI',
+            'api_endpoint' => 'https://api.openai.com/v1',
+            'api_key' => Crypt::encryptString('test-key'),
+            'status' => 'active',
+        ]);
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $otherUser = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $category = Category::create(['title' => 'Behavioral', 'status' => 'active', 'type' => 'core']);
+        $session = InterviewSession::create([
+            'user_id' => $user->id,
+            'category_id' => $category->id,
+            'status' => 'completed',
+            'feedback_status' => 'processing',
+        ]);
+        $otherSession = InterviewSession::create([
+            'user_id' => $otherUser->id,
+            'category_id' => $category->id,
+            'status' => 'completed',
+        ]);
+        $foreignQuestion = Question::create([
+            'category_id' => $category->id,
+            'interview_session_id' => $otherSession->id,
+            'question_text' => 'PRIVATE question from another user session: what was the audit result?',
+        ]);
+        $answer = InterviewAnswer::create([
+            'interview_session_id' => $session->id,
+            'question_id' => $foreignQuestion->id,
+            'answer_text' => 'I mapped the handoff issue, documented missed approvals, and coordinated the checklist update.',
+            'response_mode' => 'text',
+        ]);
+        $prepared = app(PreparedAnswerReviewService::class);
+        InterviewAnswerProviderReview::create([
+            'interview_session_id' => $session->id,
+            'interview_answer_id' => $answer->id,
+            'status' => 'verified',
+            'input_fingerprint' => $prepared->inputFingerprint($session, $answer),
+            'provider_key' => 'openai',
+            'payload' => [
+                'id' => $answer->id,
+                'evaluation_source' => 'ai_evidence_validated',
+                'answer_review_source' => 'ai_provider',
+                'provider_narratives_verified' => true,
+                'feedback_quality' => ['status' => 'verified', 'completeness_percent' => 100],
+                'ai_feedback' => 'You said "I mapped the handoff issue" and described documenting missed approvals. That gives a specific action. Add only a result you can verify.',
+                'better_sample_answer' => 'I mapped the handoff issue. I documented missed approvals and coordinated the checklist update.',
+                'better_sample_answer_source' => 'ai_provider',
+                'better_sample_answer_provider' => 'openai',
+            ],
+        ]);
+
+        foreach (['desktop', 'mobile'] as $layout) {
+            $page = $this->actingAs($user)
+                ->get(route('user.coach').'?sr_layout='.$layout.'&review_intent=possible_answer&review_answer_id='.$answer->id)
+                ->assertOk()
+                ->assertDontSee('PRIVATE question from another user session');
+            preg_match('/const serverPrompt = ([^\r\n]+);/', $page->getContent(), $matches);
+            $this->assertSame('', json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR), $layout);
+        }
+
+        $this->actingAs($user)->postJson(route('user.coach.chat'), [
+            'message' => 'Please suggest a possible answer based on my saved answer.',
+            'review_answer_id' => $answer->id,
+            'history' => [],
+        ])->assertStatus(409)->assertJsonPath('error', 'review_answer_unavailable');
+        Http::assertNothingSent();
     }
 
     public function test_ai_coach_answers_developer_credit_questions_from_official_team(): void

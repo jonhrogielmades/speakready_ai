@@ -262,6 +262,22 @@ final class CoachReliabilityService
             if (! $this->claimHasEvidenceOverlap($sentence, $evidence['normalized'])) {
                 return true;
             }
+
+            // A supported first clause cannot establish a separate action or
+            // achievement joined with "and" or "but" in the same sentence.
+            $clauses = preg_split('/\s+(?:and|but)\s+/iu', $sentence) ?: [$sentence];
+            if (count($clauses) > 1) {
+                foreach ($clauses as $clause) {
+                    $clause = trim($clause);
+                    if ($clause === '' || ! $this->isPersonalFactSentence('You '.$clause)) {
+                        continue;
+                    }
+
+                    if (! $this->claimHasEvidenceOverlap($clause, $evidence['normalized'])) {
+                        return true;
+                    }
+                }
+            }
         }
 
         return false;
@@ -377,7 +393,7 @@ final class CoachReliabilityService
     private function isPersonalFactSentence(string $sentence): bool
     {
         $patterns = [
-            '/\b(?:you(?:(?:\'|’)?ve)?|i|we|the\s+candidate|the\s+applicant)\s+(?:have\s+|has\s+)?(?:work|worked|spent|earned|hold|completed|graduated|achieved|increased|reduced|managed|led|supervised|handled|served|resolved|created|built|delivered|received|won|studied|trained)\b/iu',
+            '/\b(?:you(?:(?:\'|’)?ve)?|i|we|the\s+candidate|the\s+applicant)\s+(?:have\s+|has\s+)?(?:work|worked|spent|earned|hold|completed|graduated|achieved|increased|reduced|managed|led|supervised|handled|served|resolved|created|built|delivered|received|won|studied|trained|used|mapped|documented|coordinated|confirmed|listened|apologized|checked|fixed|supported|assisted|improved)\b/iu',
             '/\b(?:you|you(?:\'|’)?re|the\s+candidate|the\s+applicant)\s+(?:are\s+|were\s+|is\s+)?(?:certified|licensed|employed|a\s+graduate|an?\s+employee)\b/iu',
             '/\byou\s+have\s+(?:an?\s+|the\s+)?(?:[\pL\pN+#.-]+\s+){0,4}(?:years?\b|degree\b|certificate\b|certification\b|license\b|experience\b|background\b)/iu',
             '/\byou\s+(?:possess|hold)\s+(?:an?\s+|the\s+)?(?:[\pL\pN+#.-]+\s+){0,4}(?:degree|certificate|certification|license)\b/iu',
