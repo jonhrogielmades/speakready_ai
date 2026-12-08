@@ -20,7 +20,7 @@
     $routingMeta = function (array $routing): string {
         $parts = array_values(array_filter([
             ($routing['rank_score'] ?? null) !== null ? 'Rank '.$routing['rank_score'].'%' : null,
-            ($routing['accuracy_score'] ?? null) !== null ? 'Accuracy '.$routing['accuracy_score'].'%' : null,
+            ($routing['accuracy_score'] ?? null) !== null ? 'Automated checks '.$routing['accuracy_score'].'%' : null,
             ($routing['reliability_score'] ?? null) !== null ? 'Reliability '.$routing['reliability_score'].'%' : null,
         ]));
 
@@ -208,11 +208,11 @@
     <div class="alert alert-info mb-4" role="status">
         <strong>Fail-closed provider policy:</strong>
         quality {{ $providerThresholds['quality_score'] ?? 95 }}%,
-        accuracy {{ $providerThresholds['accuracy_score'] ?? 95 }}%,
+        automated checks {{ $providerThresholds['accuracy_score'] ?? 95 }}%,
         reliability {{ $providerThresholds['reliability_score'] ?? 95 }}%, and
         request success {{ $providerThresholds['result_success_rate'] ?? 95 }}% or higher;
         schema and safety must reach {{ $providerThresholds['schema_score'] ?? 100 }}%, with at least {{ $minimumEvidenceCount }} successful samples.
-        <small class="d-block mt-1">These are measured promotion gates, not a promise that probabilistic output is factually correct 95–100% of the time. Outputs still pass task-specific validation.</small>
+        <small class="d-block mt-1">These percentages are automated validation results, not measured factual accuracy. Outputs still pass task-specific validation.</small>
     </div>
 
     <div id="ai-provider-evaluation-live"
@@ -607,7 +607,7 @@
                             <th>Status</th>
                             <th>Quality</th>
                             <th>Schema</th>
-                            <th>Accuracy</th>
+                            <th>Automated checks</th>
                             <th>Safety</th>
                             <th>Latency</th>
                             <th>Output Evidence</th>
@@ -632,7 +632,7 @@
                                 </td>
                                 <td data-label="Quality">{{ $result->quality_score }}%</td>
                                 <td data-label="Schema">{{ $result->schema_score }}%</td>
-                                <td data-label="Accuracy">{{ $result->accuracy_score }}%</td>
+                                <td data-label="Automated checks">{{ $result->accuracy_score }}%</td>
                                 <td data-label="Safety">{{ $result->safety_score }}%</td>
                                 <td data-label="Latency">{{ number_format((int) $result->response_time_ms) }}ms</td>
                                 <td data-label="Output Evidence">

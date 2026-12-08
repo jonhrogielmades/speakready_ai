@@ -12,7 +12,7 @@
     $routingMeta = function (array $routing): string {
         $parts = array_values(array_filter([
             ($routing['rank_score'] ?? null) !== null ? 'Rank '.$routing['rank_score'].'%' : null,
-            ($routing['accuracy_score'] ?? null) !== null ? 'Accuracy '.$routing['accuracy_score'].'%' : null,
+            ($routing['accuracy_score'] ?? null) !== null ? 'Automated checks '.$routing['accuracy_score'].'%' : null,
             ($routing['reliability_score'] ?? null) !== null ? 'Reliability '.$routing['reliability_score'].'%' : null,
         ]));
 
@@ -114,7 +114,7 @@
                         <th>Status</th>
                         <th>Quality</th>
                         <th>Schema</th>
-                        <th>Accuracy</th>
+                        <th>Automated checks</th>
                         <th>Safety</th>
                         <th>Latency</th>
                     </tr>
@@ -127,7 +127,7 @@
                             <td data-label="Status">{{ ucfirst($result->status) }}</td>
                             <td data-label="Quality">{{ $result->quality_score }}%</td>
                             <td data-label="Schema">{{ $result->schema_score }}%</td>
-                            <td data-label="Accuracy">{{ $result->accuracy_score }}%</td>
+                            <td data-label="Automated checks">{{ $result->accuracy_score }}%</td>
                             <td data-label="Safety">{{ $result->safety_score }}%</td>
                             <td data-label="Latency">{{ number_format((int) $result->response_time_ms) }}ms</td>
                         </tr>

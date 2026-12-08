@@ -322,24 +322,33 @@ def split_rows(rows: list[dict[str, Any]], validation_fraction: float) -> tuple[
     return training, validation
 
 
-def is_human_reviewed(row: dict[str, Any]) -> bool:
+def human_verified_score_fields(row: dict[str, Any]) -> set[str]:
     source = str(row.get("source", "")).strip().lower()
     metadata = row.get("metadata", {}) if isinstance(row.get("metadata", {}), dict) else {}
     status = str(metadata.get("audit_status", "")).strip().lower()
     origin = str(metadata.get("data_origin", "")).strip().lower()
     label_policy = str(metadata.get("label_policy", "")).strip().lower()
-    return (
-        source == "interview_answers"
-        and status in {"approved", "archived"}
-        and origin == "human_reviewed_interview_answer"
-        and label_policy == "approved_or_archived_admin_review"
-    )
+    declared = metadata.get("human_verified_score_fields")
+    if source != "interview_answers" or status not in {"approved", "archived"} or not isinstance(declared, list):
+        return set()
+
+    fields = {field for field in declared if isinstance(field, str) and field in SCORE_FIELDS}
+    if origin == "partially_human_verified_interview_answer" and label_policy == "admin_verified_clarity_relevance_grammar":
+        return fields & {"clarity_score", "relevance_score", "grammar_score"}
+    if origin == "human_reviewed_interview_answer" and label_policy == "independently_human_scored_all_fields":
+        return fields
+    return set()
+
+
+def is_human_reviewed(row: dict[str, Any]) -> bool:
+    return set(SCORE_FIELDS).issubset(human_verified_score_fields(row))
 
 
 def dataset_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     sources: dict[str, int] = {}
     origins: dict[str, int] = {}
     human_reviewed = 0
+    human_verified_field_counts = {field: 0 for field in SCORE_FIELDS}
 
     for row in rows:
         source = str(row.get("source", "unknown") or "unknown")
@@ -347,6 +356,8 @@ def dataset_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
         origin = str(metadata.get("data_origin", "unspecified") or "unspecified")
         sources[source] = sources.get(source, 0) + 1
         origins[origin] = origins.get(origin, 0) + 1
+        for field in human_verified_score_fields(row):
+            human_verified_field_counts[field] += 1
         if is_human_reviewed(row):
             human_reviewed += 1
 
@@ -355,6 +366,11 @@ def dataset_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "total_examples": total,
         "human_reviewed_examples": human_reviewed,
         "human_reviewed_ratio": round(human_reviewed / total, 6) if total else 0.0,
+        "human_verified_field_counts": human_verified_field_counts,
+        "human_verified_field_ratios": {
+            field: round(count / total, 6) if total else 0.0
+            for field, count in human_verified_field_counts.items()
+        },
         "sources": dict(sorted(sources.items())),
         "data_origins": dict(sorted(origins.items())),
     }
@@ -549,6 +565,7 @@ def quality_summary(
         if value.get("validation", {}).get("skill_score") is not None
     ]
     human_ratio = float(data_summary.get("human_reviewed_ratio", 0.0))
+    field_ratios = data_summary.get("human_verified_field_ratios", {})
     reasons: list[str] = []
 
     if validation_examples < minimum_validation_examples:
@@ -565,6 +582,11 @@ def quality_summary(
         reasons.append("validation_skill_below_target")
     if human_ratio < minimum_human_reviewed_ratio:
         reasons.append("insufficient_human_reviewed_labels")
+    if not isinstance(field_ratios, dict) or any(
+        float(field_ratios.get(field, 0.0)) < minimum_human_reviewed_ratio
+        for field in SCORE_FIELDS
+    ):
+        reasons.append("insufficient_human_verified_score_fields")
 
     return {
         "validated": validation_examples >= minimum_validation_examples and len(validation_maes) == len(SCORE_FIELDS),
@@ -575,6 +597,7 @@ def quality_summary(
         "lowest_validation_within_10_rate": round(min(within_ten_rates), 6) if within_ten_rates else None,
         "lowest_validation_skill_score": round(min(skill_scores), 6) if skill_scores else None,
         "human_reviewed_ratio": round(human_ratio, 6),
+        "human_verified_field_ratios": field_ratios,
         "thresholds": {
             "minimum_validation_examples": minimum_validation_examples,
             "maximum_validation_mae": maximum_validation_mae,

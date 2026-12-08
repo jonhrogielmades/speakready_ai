@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\FeedbackAuditLog;
 use App\Models\InterviewAnswer;
 use App\Models\InterviewSession;
 use App\Models\Question;
@@ -63,7 +64,7 @@ class FeedbackModelTrainingPipelineTest extends TestCase
  'overall_readiness_score' => 84,
  'star_method_score' => 75,
  ]);
- InterviewAnswer::create([
+ $answer = InterviewAnswer::create([
  'interview_session_id' => $session->id,
  'question_id' => $question->id,
  'answer_text' => 'I listened to the customer, checked the account, explained the delay, and resolved the issue before the end of the call.',
@@ -81,6 +82,30 @@ class FeedbackModelTrainingPipelineTest extends TestCase
  Storage::disk('datasets')->delete($path);
  Storage::disk('datasets')->delete('normalized/training/phpunit_feedback_train_manifest.json');
 
+ FeedbackAuditLog::create([
+ 'interview_answer_id' => $answer->id,
+ 'action' => 'status_updated',
+ 'new_status' => 'approved',
+ ]);
+
+ $this->artisan('ai:export-feedback-training', ['--output' => $path])
+ ->expectsOutput('Exported 0 feedback training rows to datasets:'.$path)
+ ->assertSuccessful();
+
+ $this->artisan('ai:export-feedback-training', ['--output' => $path, '--include-unreviewed' => true])
+ ->expectsOutput('Exported 1 feedback training rows to datasets:'.$path)
+ ->assertSuccessful();
+
+ $unreviewed = json_decode(trim(Storage::disk('datasets')->get($path)), true);
+ $this->assertSame('unreviewed_interview_answer', data_get($unreviewed, 'metadata.data_origin'));
+ $this->assertSame([], data_get($unreviewed, 'metadata.human_verified_score_fields'));
+
+ FeedbackAuditLog::create([
+ 'interview_answer_id' => $answer->id,
+ 'action' => 'verified_scores',
+ 'new_status' => 'approved',
+ ]);
+
  $this->artisan('ai:export-feedback-training', ['--output' => $path])
  ->expectsOutput('Exported 1 feedback training rows to datasets:'.$path)
  ->assertSuccessful();
@@ -92,7 +117,8 @@ class FeedbackModelTrainingPipelineTest extends TestCase
  $this->assertSame(84, data_get($row, 'output.score'));
  $this->assertSame(88, data_get($row, 'output.professionalism_score'));
  $this->assertSame(100, data_get($row, 'output.star_method_score'));
- $this->assertSame('human_reviewed_interview_answer', data_get($row, 'metadata.data_origin'));
+ $this->assertSame('partially_human_verified_interview_answer', data_get($row, 'metadata.data_origin'));
+ $this->assertSame(['clarity_score', 'relevance_score', 'grammar_score'], data_get($row, 'metadata.human_verified_score_fields'));
  }
 
  public function test_trained_local_model_is_not_used_for_ai_only_feedback_provider(): void
@@ -253,7 +279,10 @@ class FeedbackModelTrainingPipelineTest extends TestCase
  'schema_version' => 3,
  'model_type' => 'hashed_linear_feedback_scorer_v3',
  'validation_examples' => 100,
- 'dataset_summary' => ['human_reviewed_ratio' => 1.0],
+ 'dataset_summary' => [
+ 'human_reviewed_ratio' => 1.0,
+ 'human_verified_field_ratios' => array_fill_keys(['score', 'clarity_score', 'relevance_score', 'grammar_score', 'professionalism_score', 'star_method_score'], 1.0),
+ ],
  'quality_summary' => ['production_ready' => true],
  'models' => $models,
  'metrics' => $metrics,
@@ -282,6 +311,13 @@ class FeedbackModelTrainingPipelineTest extends TestCase
  $this->assertFalse($service->qualityStatus()['accuracy_guaranteed']);
 
  $artifact = json_decode((string) file_get_contents($modelPath), true);
+ unset($artifact['dataset_summary']['human_verified_field_ratios']['star_method_score']);
+ file_put_contents($modelPath, json_encode($artifact));
+
+ $this->assertFalse($service->available());
+ $this->assertContains('insufficient_human_verified_score_fields', $service->qualityStatus()['reasons']);
+
+ $artifact['dataset_summary']['human_verified_field_ratios']['star_method_score'] = 1.0;
  unset($artifact['models']['grammar_score']);
  file_put_contents($modelPath, json_encode($artifact));
 
@@ -316,7 +352,7 @@ class FeedbackModelTrainingPipelineTest extends TestCase
  'overall_readiness_score' => 80,
  'star_method_score' => 75,
  ]);
- InterviewAnswer::create([
+ $answer = InterviewAnswer::create([
  'interview_session_id' => $session->id,
  'question_id' => $question->id,
  'answer_text' => 'I reviewed the handoff notes, found repeated missing details, made a checklist, and the team finished reviews faster.',
@@ -327,6 +363,11 @@ class FeedbackModelTrainingPipelineTest extends TestCase
  'relevance_score' => 80,
  'grammar_score' => 82,
  'audit_status' => 'approved',
+ ]);
+ FeedbackAuditLog::create([
+ 'interview_answer_id' => $answer->id,
+ 'action' => 'verified_scores',
+ 'new_status' => 'approved',
  ]);
 
  $path = 'normalized/training/phpunit_auto_feedback_train.jsonl';
@@ -375,6 +416,12 @@ class FeedbackModelTrainingPipelineTest extends TestCase
  'professionalism_score' => 88,
  'star_method_score' => 100,
  ],
+ 'metadata' => [
+ 'audit_status' => 'approved',
+ 'data_origin' => 'partially_human_verified_interview_answer',
+ 'label_policy' => 'admin_verified_clarity_relevance_grammar',
+ 'human_verified_score_fields' => ['clarity_score', 'relevance_score', 'grammar_score'],
+ ],
  ], JSON_UNESCAPED_SLASHES)."\n");
 
  $modelPath = storage_path('framework/testing/phpunit-stronger-feedback-model.json');
@@ -400,6 +447,10 @@ class FeedbackModelTrainingPipelineTest extends TestCase
  $this->assertNotEmpty(data_get($model, 'models.score.members'));
  $this->assertSame(0, data_get($model, 'validation_examples'));
  $this->assertFalse(data_get($model, 'quality_summary.production_ready'));
+ $this->assertSame(0.0, data_get($model, 'dataset_summary.human_reviewed_ratio'));
+ $this->assertSame(1.0, data_get($model, 'dataset_summary.human_verified_field_ratios.clarity_score'));
+ $this->assertSame(0.0, data_get($model, 'dataset_summary.human_verified_field_ratios.professionalism_score'));
+ $this->assertContains('insufficient_human_verified_score_fields', data_get($model, 'quality_summary.reasons'));
  }
 
  private function setEnvValue(string $key, string $value): void

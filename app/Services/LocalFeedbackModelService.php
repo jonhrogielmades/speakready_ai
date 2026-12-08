@@ -87,6 +87,15 @@ class LocalFeedbackModelService
         $models = is_array($artifact['models'] ?? null) ? $artifact['models'] : [];
         $validationExamples = (int) ($artifact['validation_examples'] ?? $summary['validation_examples'] ?? 0);
         $humanReviewedRatio = (float) data_get($artifact, 'dataset_summary.human_reviewed_ratio', $summary['human_reviewed_ratio'] ?? 0);
+        $humanVerifiedFieldRatios = data_get($artifact, 'dataset_summary.human_verified_field_ratios', []);
+        $humanVerifiedFieldRatios = is_array($humanVerifiedFieldRatios) ? $humanVerifiedFieldRatios : [];
+        $missingHumanVerifiedFields = [];
+        foreach (self::REQUIRED_SCORE_FIELDS as $field) {
+            $ratio = $humanVerifiedFieldRatios[$field] ?? null;
+            if (! is_numeric($ratio) || ! is_finite((float) $ratio) || (float) $ratio < 1.0) {
+                $missingHumanVerifiedFields[] = $field;
+            }
+        }
         $validationMaes = [];
         $withinTenRates = [];
         $skillScores = [];
@@ -172,6 +181,9 @@ class LocalFeedbackModelService
         if ($humanReviewedRatio < $minimumHumanReviewedRatio) {
             $reasons[] = 'insufficient_human_reviewed_labels';
         }
+        if ($missingHumanVerifiedFields !== []) {
+            $reasons[] = 'insufficient_human_verified_score_fields';
+        }
         if (($summary['production_ready'] ?? false) !== true) {
             $reasons[] = 'trainer_quality_gate_failed';
         }
@@ -204,6 +216,8 @@ class LocalFeedbackModelService
             'lowest_validation_within_10_rate' => $withinTenRates !== [] ? round(min($withinTenRates), 6) : null,
             'lowest_validation_skill_score' => $skillScores !== [] ? round(min($skillScores), 6) : null,
             'human_reviewed_ratio' => round($humanReviewedRatio, 6),
+            'human_verified_field_ratios' => $humanVerifiedFieldRatios,
+            'missing_human_verified_fields' => $missingHumanVerifiedFields,
             'missing_fields' => $missingFields,
             'missing_models' => $missingModels,
             'quality_gate' => $qualityGate,
@@ -317,6 +331,8 @@ class LocalFeedbackModelService
             'lowest_validation_within_10_rate' => null,
             'lowest_validation_skill_score' => null,
             'human_reviewed_ratio' => 0.0,
+            'human_verified_field_ratios' => [],
+            'missing_human_verified_fields' => self::REQUIRED_SCORE_FIELDS,
             'missing_fields' => self::REQUIRED_SCORE_FIELDS,
             'missing_models' => self::REQUIRED_SCORE_FIELDS,
             'quality_gate' => $policy->evaluate(

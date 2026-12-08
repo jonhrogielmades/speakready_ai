@@ -11,8 +11,8 @@ class ExportFeedbackTrainingData extends Command
 {
     protected $signature = 'ai:export-feedback-training
         {--output=normalized/training/feedback_train.jsonl : Path on the private datasets disk.}
-        {--status=approved,archived : Comma-separated audit statuses to trust as labels.}
-        {--include-unreviewed : Include under_review and flagged rows too.}
+        {--status=approved,archived : Comma-separated audit statuses to export.}
+        {--include-unreviewed : Include answers without verified scores and other audit statuses too.}
         {--limit=0 : Maximum rows to export. Use 0 for all.}';
 
     protected $description = 'Export reviewed interview answer feedback as JSONL training data for the local feedback model.';
@@ -28,6 +28,12 @@ class ExportFeedbackTrainingData extends Command
             explode(',', (string) $this->option('status'))
         )));
 
+        if (! Schema::hasTable('feedback_audit_logs')) {
+            $this->error('Feedback audit logs are required to establish score verification. Run the database migrations first.');
+
+            return self::FAILURE;
+        }
+
         $directory = trim(dirname(str_replace('\\', '/', $output)), '.');
         if ($directory !== '') {
             $disk->makeDirectory($directory);
@@ -36,6 +42,7 @@ class ExportFeedbackTrainingData extends Command
         $rows = [];
         $query = InterviewAnswer::query()
             ->with(['question.category', 'interviewSession.category', 'interviewSession.score'])
+            ->withExists(['auditLogs as has_verified_scores' => fn ($audit): mixed => $audit->where('action', 'verified_scores')])
             ->whereNotNull('answer_text')
             ->whereNotNull('score')
             ->whereNotNull('clarity_score')
@@ -49,8 +56,11 @@ class ExportFeedbackTrainingData extends Command
             });
         }
 
-        if (! $includeUnreviewed && InterviewAnswer::hasColumn('audit_status') && $statuses !== []) {
-            $query->whereIn('audit_status', $statuses);
+        if (! $includeUnreviewed) {
+            $query->whereHas('auditLogs', fn ($audit) => $audit->where('action', 'verified_scores'));
+            if (InterviewAnswer::hasColumn('audit_status') && $statuses !== []) {
+                $query->whereIn('audit_status', $statuses);
+            }
         }
 
         if ($limit > 0) {
@@ -77,7 +87,7 @@ class ExportFeedbackTrainingData extends Command
             'created_at' => now()->toIso8601String(),
             'record_count' => count($rows),
             'source' => 'interview_answers',
-            'label_policy' => $includeUnreviewed ? 'all_scored_answers' : 'reviewed_feedback_only',
+            'label_policy' => $includeUnreviewed ? 'all_scored_answers_with_field_provenance' : 'approved_or_archived_with_verified_scores',
             'output_path' => $output,
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
 
@@ -102,7 +112,13 @@ class ExportFeedbackTrainingData extends Command
         $question = $answer->question;
         $sessionScore = $session?->score;
         $auditStatus = strtolower(trim((string) ($answer->audit_status ?? '')));
-        $isHumanReviewed = in_array($auditStatus, ['approved', 'archived'], true);
+        $hasVerifiedScores = (bool) $answer->getAttribute('has_verified_scores');
+        $hasApprovedVerification = $hasVerifiedScores && in_array($auditStatus, ['approved', 'archived'], true);
+        // The admin verification form accepts only these three score fields. Overall,
+        // professionalism, and STAR values can still be derived from provider output.
+        $humanVerifiedScoreFields = $hasApprovedVerification
+            ? ['clarity_score', 'relevance_score', 'grammar_score']
+            : [];
         $professionalism = $this->scoreValue(
             $this->columnExists('interview_answers', 'professionalism_score')
                 ? $answer->getAttribute('professionalism_score')
@@ -142,8 +158,9 @@ class ExportFeedbackTrainingData extends Command
             ],
             'metadata' => [
                 'audit_status' => $answer->audit_status ?? null,
-                'data_origin' => $isHumanReviewed ? 'human_reviewed_interview_answer' : 'unreviewed_interview_answer',
-                'label_policy' => $isHumanReviewed ? 'approved_or_archived_admin_review' : 'unreviewed_scored_answer',
+                'data_origin' => $hasApprovedVerification ? 'partially_human_verified_interview_answer' : 'unreviewed_interview_answer',
+                'label_policy' => $hasApprovedVerification ? 'admin_verified_clarity_relevance_grammar' : 'unreviewed_scored_answer',
+                'human_verified_score_fields' => $humanVerifiedScoreFields,
                 'scoring_confidence' => $this->scoreValue($answer->scoring_confidence ?? 0),
                 'created_at' => optional($answer->created_at)->toIso8601String(),
             ],

@@ -570,7 +570,7 @@ an unvalidated classifier. The required validation artifact shape is:
 
 SpeakReady can train a private local feedback scoring model from reviewed interview answers. This is meant for answer scoring and coaching support, not question generation or general chat.
 
-Export approved/archived admin-reviewed feedback into JSONL:
+Export approved/archived answers with an explicit `verified_scores` audit event into JSONL:
 
 ```bash
 php artisan ai:export-feedback-training
@@ -587,6 +587,13 @@ The default model artifact is stored privately at:
 ```text
 storage/app/private/models/feedback/latest/model.json
 ```
+
+The admin verification form directly checks clarity, relevance, and grammar.
+The exported overall score is partly derived from session professionalism, and
+professionalism and STAR can still come from automated scoring. Each export row
+records exactly which score fields were verified; a status change to approved or
+archived alone does not make an answer a reviewed training label. Use
+`--include-unreviewed` only when inspecting or testing these other rows.
 
 The trainer writes a schema v3 artifact with richer text/context features,
 sparse feature scaling, small-data confidence shrinkage, a deterministic
@@ -610,11 +617,14 @@ AI_FEEDBACK_PROVIDER_PRIORITY=openai,gemini,groq,cohere
 ```
 
 These thresholds mean that every score field needs at least 100 held-out
-examples, at least 95% of held-out predictions must be within 10 points of the reviewed label,
-the worst field MAE must be at most 5, and all labels must come from approved
-or archived real interview answers. Every score model must also
-beat a mean-label baseline by at least 10%. Synthetic bootstrap data can
-exercise the pipeline, but cannot make a model production-ready.
+examples, at least 95% of held-out predictions must be within 10 points of the
+reviewed label, the worst field MAE must be at most 5, and every score field
+must have an independently human-scored label. Every score model must also
+beat a mean-label baseline by at least 10%. The current admin form verifies
+only three of the six output scores, so its exports cannot pass the production
+gate until a full score-labeling workflow and independent evaluation are added.
+Synthetic bootstrap data can exercise the pipeline but cannot make a model
+production-ready.
 
 Automatic retraining can run through Laravel's scheduler. It exports reviewed labels first, compares the dataset checksum with the current model, and trains when the labels changed or the current artifact fails the production gate:
 
@@ -637,8 +647,9 @@ For production auto training, make sure Laravel's scheduler runs every minute th
 php artisan schedule:run
 ```
 
-Use at least 500 reviewed answers so a 20% group-aware split can provide the
-minimum 100 independent validation answers before real scoring is considered.
+Once all six score fields can be independently rated, use at least 500 fully
+rated answers so a 20% group-aware split can provide the minimum 100
+independent validation answers before real scoring is considered.
 Passing `--force` saves a smoke-test artifact, but the runtime quality gate will
 still refuse to use it if validation or provenance checks fail. A failed forced
 artifact is redirected to the private `models/feedback/smoke` directory rather
@@ -647,6 +658,55 @@ than replacing the configured production model:
 ```bash
 php artisan ai:train-feedback-model --force
 ```
+
+### Measuring AI Accuracy With Human Labels
+
+Use consented, independently reviewed examples that were not used to tune the
+model or prompts. Compare providers on the same cases, and inspect each language,
+role, and response mode as well as the overall result. The existing simulated
+feedback dataset and automated provider checks are diagnostic proxies, not
+human ground truth.
+
+For speech, save a UTF-8 CSV with
+`language,reference,hypothesis,reference_provenance,reference_review_id`.
+Set `reference_provenance` to `human_verified` only when a reviewer checked the
+audio. Optional columns are `provider`, `critical_names`, `critical_numbers`,
+and `latency_ms`; separate critical phrases with `|`. Then run:
+
+```bash
+python scripts/evaluate_transcriptions.py labeled_transcripts.csv --output asr_report.json
+```
+
+This reports corpus word and character error rates, empty results, critical
+name/number recall, and p95 latency by language and provider. It compares saved
+text offline; it does not call an ASR API or verify reviewer identity.
+
+For provider questions, feedback, and local readiness scoring, create a JSONL file with one
+held-out, human-reviewed case per line. Each case needs a unique `case_id`,
+`split: "held_out"`, `label_origin: "human_reviewed"`, a `review_id`, and named
+`predictions`. It also needs human `expected` scores or a readiness band, or a
+human correctness judgment of the provider text. Optional
+`language`, `role`, and `response_mode` fields support subgroup checks. An optional
+`feedback_correct` or `question_correct` boolean on a prediction records a
+human judgment of its written feedback or generated question. For a review of
+text quality alone, use `"expected":{}` with at least one such judgment. For
+example (illustrative values only):
+
+```json
+{"case_id":"case-001","split":"held_out","label_origin":"human_reviewed","review_id":"review-001","language":"English","role":"Customer Service Representative","expected":{"score":82,"clarity_score":80,"readiness_band":"Ready for Simulation"},"predictions":{"openai":{"score":78,"clarity_score":83,"feedback_correct":true},"local":{"score":70,"clarity_score":76}}}
+```
+
+```bash
+python scripts/evaluate_scoring_accuracy.py --input labeled_scores.jsonl
+```
+
+The report gives score MAE, the fraction within 10 points, prediction coverage,
+readiness-band confusion, and reviewed feedback and question correctness by provider, with
+language, role, and response-mode breakdowns. `--allow-proxy` keeps synthetic or training cases
+in a separate diagnostic section. Neither evaluator releases example text in
+its aggregate report or establishes that the supplied labels were truly human
+reviewed; retain the review records and inspect the sampling before making an
+accuracy claim.
 
 ### Speech, Transcription, And Voice Analysis
 
