@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\AiProviderEvaluationResult;
+use App\Models\AiProviderEvaluationRun;
 use App\Models\Feedback;
 use App\Models\GameLevel;
 use App\Models\InterviewAnswer;
@@ -1053,16 +1055,42 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('Answer coaching appears after a completed interview.')
  ->assertDontSee('Evidence-Based Answer Review')
  ->assertSee('Complete a practice interview to generate feedback.')
+ ->assertSee('System Accuracy')
+ ->assertSee('>0%</strong>', false)
  ->assertViewHas('feedbackSummary', null)
- ->assertViewHas('feedbackEvidence', null);
+ ->assertViewHas('feedbackEvidence', null)
+ ->assertViewHas('feedbackSystemAccuracy', fn ($accuracy) => $accuracy->score === 0 && $accuracy->measured === false);
+
+ $this->actingAs($user)
+ ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')
+ ->get(route('user.feedback'))
+ ->assertOk()
+ ->assertSee('System Accuracy')
+ ->assertSee('>0%</strong>', false);
  }
 
- public function test_feedback_center_shows_answer_based_accuracy_check_on_desktop_and_mobile(): void
+ public function test_feedback_center_shows_system_accuracy_on_desktop_and_mobile(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category('Technical');
  $session = $this->completedSessionFor($user, $category, 84, now());
  $this->markAsGameReview($session);
+ $run = AiProviderEvaluationRun::create([
+ 'benchmark_version' => \App\Services\AiProviderEvaluationService::BENCHMARK_VERSION,
+ 'status' => 'completed',
+ ]);
+ foreach ([['openai', 7], ['gemini', 6]] as [$provider, $passed]) {
+ AiProviderEvaluationResult::create([
+ 'run_id' => $run->id,
+ 'provider_key' => $provider,
+ 'provider_name' => ucfirst($provider),
+ 'task_type' => 'feedback_generation',
+ 'case_key' => 'feedback_case',
+ 'status' => $passed === 7 ? 'success' : 'failed',
+ 'accuracy_score' => $passed * 10,
+ 'evidence' => ['accuracy_checks_passed' => $passed, 'accuracy_checks_total' => 10],
+ ]);
+ }
  $question = Question::create([
  'category_id' => $category->id,
  'question_text' => 'How did you verify the fix?',
@@ -1079,12 +1107,6 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  'ai_provider' => 'openai',
  'coaching_feedback' => [
  'feedback_quality' => ['reliability_percent' => 96],
- 'score_calibration' => [
- 'source' => 'provider_with_deterministic_cross_check',
- 'checked' => true,
- 'provider_readiness_score' => 84,
- 'local_reference_score' => 77,
- ],
  'content_alignment' => [
  'status' => 'directly_answered',
  'evidence_quotes' => [$answerText],
@@ -1100,10 +1122,10 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  $request->get(route('user.feedback'))
  ->assertOk()
  ->assertSee('Accuracy and Reliability')
- ->assertSee('Accuracy check')
- ->assertSee('>93%</strong>', false)
+ ->assertSee('System Accuracy')
+ ->assertSee('>65%</strong>', false)
  ->assertSee('>96%</strong>', false)
- ->assertViewHas('feedbackEvidence', fn ($evidence) => $evidence->accuracy->score === 93);
+ ->assertViewHas('feedbackSystemAccuracy', fn ($accuracy) => $accuracy->score === 65);
  }
  }
 

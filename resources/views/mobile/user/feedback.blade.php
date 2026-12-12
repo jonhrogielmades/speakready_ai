@@ -117,44 +117,50 @@
  @endif
  </section>
 
- @if($feedbackEvidence)
  <section class="feedback-insight-panel feedback-proof-panel" id="feedbackReliability" aria-labelledby="feedback-reliability-title">
  <div class="feedback-insight-head">
  <span class="feedback-insight-icon" aria-hidden="true"><i class="fa-solid fa-fingerprint"></i></span>
  <div>
  <h5 class="feedback-insight-title" id="feedback-reliability-title">Accuracy and Reliability</h5>
- <p class="feedback-insight-subtitle">AI score agreement and feedback safeguard coverage.</p>
+ <p class="feedback-insight-subtitle">System accuracy and feedback safeguard coverage.</p>
  </div>
  </div>
- <div class="feedback-reliability-card" style="--reliability-color: {{ $feedbackEvidence->reliability->color }};">
- <div class="feedback-reliability-metrics">
+ <div class="feedback-reliability-card" style="--reliability-color: {{ $feedbackEvidence ? $feedbackEvidence->reliability->color : '#2563eb' }};">
+ <div class="feedback-reliability-metrics" style="{{ $feedbackEvidence ? '' : 'grid-template-columns: minmax(0, 1fr);' }}">
  <div>
- <span class="feedback-section-label">Accuracy check</span>
- <strong>{{ $feedbackEvidence->accuracy->score === null ? 'Pending' : $feedbackEvidence->accuracy->score.'%' }}</strong>
+ <span class="feedback-section-label">System Accuracy</span>
+ <strong>{{ $feedbackSystemAccuracy->score }}%</strong>
  </div>
+ @if($feedbackEvidence)
  <div>
  <span class="feedback-section-label">Reliability</span>
  <strong>{{ $feedbackEvidence->reliability->score === null ? 'Pending' : $feedbackEvidence->reliability->score.'%' }}</strong>
  </div>
- </div>
- <p>{{ $feedbackEvidence->accuracy->description }}</p>
- <p>{{ $feedbackEvidence->reliability->description }}</p>
- <div class="feedback-reliability-tags">
- @if($feedbackEvidence->accuracy->scored_answers > 0)
- <span>{{ $feedbackEvidence->accuracy->checked_answers }}/{{ $feedbackEvidence->accuracy->scored_answers }} answer score comparisons</span>
  @endif
+ </div>
+ <p>{{ $feedbackSystemAccuracy->description }}</p>
+ @if($feedbackEvidence)
+ <p>{{ $feedbackEvidence->reliability->description }}</p>
+ @else
+ <p>Complete a mock interview to see the reliability and evidence for your own feedback.</p>
+ @endif
+ <div class="feedback-reliability-tags">
+ <span>{{ $feedbackSystemAccuracy->coverage_label }}</span>
+ @if($feedbackEvidence)
  <span>{{ $feedbackEvidence->reliability->version_label }}</span>
  <span>{{ $feedbackEvidence->reliability->quality_label }}</span>
+ @endif
  </div>
  </div>
+ @if($feedbackEvidence)
  <div class="feedback-proof-stat-grid">
  <div><span>Answers</span><strong>{{ $feedbackEvidence->proof_stats->answers }}</strong></div>
  <div><span>Evidence Quotes</span><strong>{{ $feedbackEvidence->proof_stats->with_evidence }}</strong></div>
  <div><span>Missing Points</span><strong>{{ $feedbackEvidence->proof_stats->missing_points }}</strong></div>
  <div><span>Practice Targets</span><strong>{{ $feedbackEvidence->proof_stats->needs_practice }}</strong></div>
  </div>
- </section>
  @endif
+ </section>
 
  </div>
 
@@ -181,7 +187,7 @@
  { element: '#feedbackModulesLikeHero', popover: { title: 'Feedback Center', description: 'Use this page to review completed interviews, proof signals, and practice history.', side: 'bottom', align: 'start' }},
  { element: '#feedbackAiSummary', popover: { title: 'Evidence-Based Summary', description: 'Review the latest score, rating, scenario, summary, and how many answers have supporting proof.', side: 'bottom', align: 'start' }},
  { element: '.feedback-metric-grid', popover: { title: 'Category Breakdown', description: 'Scan the latest category scores to spot which interview skills are strongest or need attention.', side: 'top', align: 'start' }},
- { element: '#feedbackReliability', popover: { title: 'Proof And Reliability', description: 'Check how reliable this review is, how many answers have evidence quotes, and which points need practice.', side: 'top', align: 'start' }},
+ { element: '#feedbackReliability', popover: { title: 'Accuracy and Reliability', description: 'See system accuracy and, after an interview, the reliability safeguards for your feedback.', side: 'top', align: 'start' }},
  { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open AI Feedback Review for the latest interview.', side: 'top', align: 'start' }},
  { element: '#feedbackAiSummary .feedback-feature-empty', popover: { title: 'Unlock Summary', description: 'Complete a mock interview to generate your AI feedback summary.', side: 'top', align: 'start' }},
  { element: '#card-practice-history', popover: { title: 'Practice History', description: 'Review completed interviews, scores, and saved feedback using the same session layout as Reports.', side: 'top', align: 'start' }},
@@ -193,7 +199,7 @@
  { element: '#feedbackModulesLikeHero', popover: { title: 'Feedback Center', description: 'Use this page to review completed interviews, proof signals, and practice history.', side: 'bottom', align: 'start' }},
  { element: '#feedbackAiSummary', popover: { title: 'Evidence-Based Summary', description: 'Review the latest score, rating, scenario, summary, and how many answers have supporting proof.', side: 'bottom', align: 'start' }},
  { element: '.feedback-metric-grid', popover: { title: 'Category Breakdown', description: 'Scan the latest category scores to spot which interview skills are strongest or need attention.', side: 'top', align: 'start' }},
- { element: '#feedbackReliability', popover: { title: 'Proof And Reliability', description: 'Check how reliable this review is, how many answers have evidence quotes, and which points need practice.', side: 'top', align: 'start' }},
+ { element: '#feedbackReliability', popover: { title: 'Accuracy and Reliability', description: 'See system accuracy and, after an interview, the reliability safeguards for your feedback.', side: 'top', align: 'start' }},
  { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open AI Feedback Review for the latest interview.', side: 'top', align: 'start' }},
  { element: '#feedbackAiSummary .feedback-feature-empty', popover: { title: 'Unlock Summary', description: 'Complete a mock interview to generate your AI feedback summary.', side: 'top', align: 'start' }},
  { element: '#card-practice-history', popover: { title: 'Practice History', description: 'Review completed interviews, scores, and saved feedback using the same session layout as Reports.', side: 'top', align: 'start' }},

@@ -1,0 +1,120 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AiProviderEvaluationResult;
+use App\Models\AiProviderEvaluationRun;
+use App\Models\Category;
+use App\Models\InterviewAnswer;
+use App\Models\InterviewSession;
+use App\Models\Question;
+use App\Models\User;
+use App\Services\AiProviderEvaluationService;
+use App\Services\SystemFeedbackAccuracyService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class SystemFeedbackAccuracyServiceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_it_uses_latest_feedback_checks_from_all_providers_including_failed_quality_gates(): void
+    {
+        $old = $this->createEvaluationRun(AiProviderEvaluationService::BENCHMARK_VERSION);
+        $this->createEvaluationResult($old, 'openai', 'feedback_generation', 10, 10);
+
+        $benchmark = $this->createEvaluationRun(AiProviderEvaluationService::BENCHMARK_VERSION);
+        $this->createEvaluationResult($benchmark, 'openai', 'feedback_generation', 7, 10);
+        $this->createEvaluationResult($benchmark, 'gemini', 'feedback_generation', 3, 5, 'failed');
+        $this->createEvaluationResult($benchmark, 'openai', 'question_generation', 10, 10);
+
+        $comparison = $this->createEvaluationRun(AiProviderEvaluationService::USER_REQUEST_COMPARISON_VERSION);
+        $this->createEvaluationResult($comparison, 'groq', 'feedback_generation', 4, 5);
+
+        $snapshot = app(SystemFeedbackAccuracyService::class)->snapshot();
+
+        $this->assertSame(70, $snapshot->score);
+        $this->assertTrue($snapshot->measured);
+        $this->assertSame('3 feedback cases · 20 benchmark checks', $snapshot->coverage_label);
+    }
+
+    public function test_it_uses_saved_answer_checks_then_human_reviews_when_no_benchmark_exists(): void
+    {
+        $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+        $category = Category::create([
+            'title' => 'Technical', 'description' => 'Technical questions',
+            'status' => 'active', 'type' => 'core',
+        ]);
+        $session = InterviewSession::create([
+            'user_id' => $user->id, 'category_id' => $category->id,
+            'difficulty' => 'medium', 'target_position' => 'Developer',
+            'num_questions' => 1, 'status' => 'completed',
+        ]);
+        $question = Question::create([
+            'category_id' => $category->id,
+            'question_text' => 'How did you verify the fix?',
+            'difficulty' => 'medium', 'type' => 'Technical', 'status' => 'active',
+        ]);
+        $answer = InterviewAnswer::create([
+            'interview_session_id' => $session->id,
+            'question_id' => $question->id,
+            'answer_text' => 'I reran the test after the fix.',
+            'ai_feedback' => 'The answer names a verification step.',
+            'ai_provider' => 'openai',
+            'coaching_feedback' => [
+                'feedback_quality' => [
+                    'checks' => ['question_linked' => true, 'answer_evidence_handled' => false],
+                ],
+            ],
+        ]);
+
+        $saved = app(SystemFeedbackAccuracyService::class)->snapshot();
+        $this->assertSame(50, $saved->score);
+        $this->assertSame('1 provider answers · 2 feedback checks', $saved->coverage_label);
+
+        $answer->forceFill(['audit_status' => 'approved'])->save();
+        $reviewed = app(SystemFeedbackAccuracyService::class)->snapshot();
+        $this->assertSame(100, $reviewed->score);
+        $this->assertSame('1 provider feedback reviews', $reviewed->coverage_label);
+    }
+
+    public function test_it_displays_zero_percent_with_no_evaluations_without_claiming_measured_zero_accuracy(): void
+    {
+        $snapshot = app(SystemFeedbackAccuracyService::class)->snapshot();
+
+        $this->assertSame(0, $snapshot->score);
+        $this->assertFalse($snapshot->measured);
+        $this->assertStringContainsString('no evaluated checks', $snapshot->description);
+    }
+
+    private function createEvaluationRun(string $version): AiProviderEvaluationRun
+    {
+        return AiProviderEvaluationRun::create([
+            'benchmark_version' => $version,
+            'status' => 'completed',
+        ]);
+    }
+
+    private function createEvaluationResult(
+        AiProviderEvaluationRun $run,
+        string $provider,
+        string $task,
+        int $passed,
+        int $total,
+        string $status = 'success'
+    ): void {
+        AiProviderEvaluationResult::create([
+            'run_id' => $run->id,
+            'provider_key' => $provider,
+            'provider_name' => ucfirst($provider),
+            'task_type' => $task,
+            'case_key' => $task.'_case',
+            'status' => $status,
+            'accuracy_score' => (int) round(($passed / $total) * 100),
+            'evidence' => [
+                'accuracy_checks_passed' => $passed,
+                'accuracy_checks_total' => $total,
+            ],
+        ]);
+    }
+}
