@@ -1144,6 +1144,12 @@ class EvidenceBasedCoachingServiceTest extends TestCase
                     'calibration_status' => 'cross_checked_clean',
                     'calibration_checked' => true,
                 ],
+                'score_calibration' => [
+                    'source' => 'provider_with_deterministic_cross_check',
+                    'checked' => true,
+                    'provider_readiness_score' => 88,
+                    'local_reference_score' => 81,
+                ],
             ]
         );
 
@@ -1155,6 +1161,8 @@ class EvidenceBasedCoachingServiceTest extends TestCase
         );
         $this->assertSame('cross_checked_clean', data_get($coaching, 'feedback_quality.calibration_status'));
         $this->assertTrue(data_get($coaching, 'feedback_quality.calibration_checked'));
+        $this->assertSame(88, data_get($coaching, 'score_calibration.provider_readiness_score'));
+        $this->assertSame(81, data_get($coaching, 'score_calibration.local_reference_score'));
     }
 
     private function voiceAnswer(string $answerText, string $questionText): InterviewAnswer

@@ -115,6 +115,59 @@ class FeedbackEvidencePresenterCoverageTest extends TestCase
         $this->assertSame('Coverage pending', $presentation->answers->first()->confidence_label);
         $this->assertNull($presentation->reliability->score);
         $this->assertSame('Coverage pending', $presentation->reliability->label);
+        $this->assertNull($presentation->accuracy->score);
+    }
+
+    public function test_accuracy_check_changes_with_provider_score_and_saved_answer_comparison(): void
+    {
+        $calibration = [
+            'source' => 'provider_with_deterministic_cross_check',
+            'checked' => true,
+            'provider_readiness_score' => 82,
+            'local_reference_score' => 75,
+        ];
+
+        $first = $this->presentationFor('cross_checked_clean', true, $calibration);
+        $this->assertSame(93, $first->accuracy->score);
+        $this->assertSame(1, $first->accuracy->checked_answers);
+
+        $calibration['provider_readiness_score'] = 66;
+        $second = $this->presentationFor('cross_checked_clean', true, $calibration);
+        $this->assertSame(91, $second->accuracy->score);
+
+        $calibration['local_reference_score'] = 83;
+        $third = $this->presentationFor('cross_checked_clean', true, $calibration);
+        $this->assertSame(83, $third->accuracy->score);
+        $this->assertStringContainsString('not the factual accuracy', $third->accuracy->description);
+    }
+
+    public function test_accuracy_check_stays_pending_without_a_provider_cross_check(): void
+    {
+        $presentation = $this->presentationFor('provider_only', false, [
+            'source' => 'provider_evidence_validated',
+            'checked' => false,
+            'provider_readiness_score' => 82,
+            'local_reference_score' => 75,
+        ]);
+
+        $this->assertNull($presentation->accuracy->score);
+        $this->assertSame(0, $presentation->accuracy->checked_answers);
+        $this->assertSame(1, $presentation->accuracy->scored_answers);
+    }
+
+    public function test_session_accuracy_check_uses_the_weakest_scored_answer_and_waits_for_missing_comparisons(): void
+    {
+        $method = new ReflectionMethod(FeedbackEvidencePresenter::class, 'sessionAccuracy');
+        $method->setAccessible(true);
+        $answers = collect([
+            (object) ['status' => 'directly_answered', 'score_agreement' => 93],
+            (object) ['status' => 'partially_answered', 'score_agreement' => 81],
+            (object) ['status' => 'skipped', 'score_agreement' => null],
+        ]);
+
+        $this->assertSame(81, $method->invoke(null, $answers)->score);
+        $answers->push((object) ['status' => 'low_relevance', 'score_agreement' => null]);
+        $this->assertNull($method->invoke(null, $answers)->score);
     }
 
     public function test_displayed_evidence_excludes_fabricated_quotes_and_preserves_the_candidates_words(): void
@@ -140,7 +193,7 @@ class FeedbackEvidencePresenterCoverageTest extends TestCase
         $this->assertStringContainsString('not measured feedback accuracy', $presentation->reliability->description);
     }
 
-    private function presentationFor(string $calibrationStatus, bool $calibrationChecked): object
+    private function presentationFor(string $calibrationStatus, bool $calibrationChecked, array $scoreCalibration = []): object
     {
         $session = new InterviewSession;
         $session->setRawAttributes([
@@ -170,6 +223,7 @@ class FeedbackEvidencePresenterCoverageTest extends TestCase
                     'calibration_status' => $calibrationStatus,
                     'calibration_checked' => $calibrationChecked,
                 ],
+                'score_calibration' => $scoreCalibration,
                 'content_alignment' => [
                     'status' => 'directly_answered',
                     'evidence_quotes' => ['I mapped the handoff and coordinated the update.'],

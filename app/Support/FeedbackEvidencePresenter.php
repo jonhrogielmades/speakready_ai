@@ -22,6 +22,7 @@ final class FeedbackEvidencePresenter
             ->values();
 
         return (object) [
+            'accuracy' => self::sessionAccuracy($answerCards),
             'reliability' => self::sessionReliability($session, $answerCards),
             'proof_stats' => self::proofStats($session, $answerCards),
             'next_action' => self::nextAction($session, $answerCards),
@@ -104,6 +105,7 @@ final class FeedbackEvidencePresenter
             'confidence_note' => self::confidenceNote($confidence, $status),
             'feedback_quality' => $qualityPercent,
             'feedback_reliability' => $qualityReliability,
+            'score_agreement' => self::scoreAgreement(data_get($coaching, 'score_calibration')),
             'quality_label' => self::qualityLabel($qualityPercent, $qualityReliability),
             'reliability_basis' => $reliabilityBasis,
             'calibration_status' => $calibrationStatus,
@@ -128,6 +130,49 @@ final class FeedbackEvidencePresenter
             'is_voice_only_answer' => $isVoiceOnlyAnswer,
             'voice_recording_url' => $hasVoiceRecording ? route('interview.answer.voiceRecording', $answer) : null,
         ];
+    }
+
+    private static function sessionAccuracy(Collection $answerCards): object
+    {
+        $scoredAnswers = $answerCards->filter(fn (object $answer): bool => ! in_array($answer->status, [
+            'skipped', 'insufficient_evidence', 'not_evaluated',
+        ], true));
+        $agreements = $scoredAnswers->pluck('score_agreement')
+            ->filter(fn ($value): bool => is_int($value));
+        $scoredCount = $scoredAnswers->count();
+        $checkedCount = $agreements->count();
+        $score = $scoredCount > 0 && $checkedCount === $scoredCount
+            ? (int) $agreements->min()
+            : null;
+
+        return (object) [
+            'score' => $score,
+            'checked_answers' => $checkedCount,
+            'scored_answers' => $scoredCount,
+            'description' => $score === null
+                ? 'An AI provider score comparison with the saved answers is not available for every scored answer yet.'
+                : 'The lowest AI provider score agreement with an answer-based cross-check is '.$score.'%. This checks scoring consistency, not the factual accuracy of every feedback claim.',
+        ];
+    }
+
+    private static function scoreAgreement(mixed $calibration): ?int
+    {
+        if (! is_array($calibration)
+            || ($calibration['source'] ?? null) !== 'provider_with_deterministic_cross_check'
+            || ($calibration['checked'] ?? null) !== true) {
+            return null;
+        }
+
+        $provider = $calibration['provider_readiness_score'] ?? null;
+        $reference = $calibration['local_reference_score'] ?? null;
+        if (! is_numeric($provider) || ! is_numeric($reference)
+            || ! is_finite((float) $provider) || ! is_finite((float) $reference)
+            || (float) $provider < 0 || (float) $provider > 100
+            || (float) $reference < 0 || (float) $reference > 100) {
+            return null;
+        }
+
+        return (int) round(100 - abs((float) $provider - (float) $reference));
     }
 
     private static function sessionReliability(InterviewSession $session, Collection $answerCards): object

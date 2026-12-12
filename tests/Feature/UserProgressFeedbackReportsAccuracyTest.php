@@ -1057,6 +1057,56 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertViewHas('feedbackEvidence', null);
  }
 
+ public function test_feedback_center_shows_answer_based_accuracy_check_on_desktop_and_mobile(): void
+ {
+ $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+ $category = $this->category('Technical');
+ $session = $this->completedSessionFor($user, $category, 84, now());
+ $this->markAsGameReview($session);
+ $question = Question::create([
+ 'category_id' => $category->id,
+ 'question_text' => 'How did you verify the fix?',
+ 'difficulty' => 'medium',
+ 'type' => 'Technical',
+ 'status' => 'active',
+ ]);
+ $answerText = 'I reproduced the issue, fixed the query, and verified the same load test.';
+ InterviewAnswer::create([
+ 'interview_session_id' => $session->id,
+ 'question_id' => $question->id,
+ 'answer_text' => $answerText,
+ 'score' => 84,
+ 'ai_provider' => 'openai',
+ 'coaching_feedback' => [
+ 'feedback_quality' => ['reliability_percent' => 96],
+ 'score_calibration' => [
+ 'source' => 'provider_with_deterministic_cross_check',
+ 'checked' => true,
+ 'provider_readiness_score' => 84,
+ 'local_reference_score' => 77,
+ ],
+ 'content_alignment' => [
+ 'status' => 'directly_answered',
+ 'evidence_quotes' => [$answerText],
+ ],
+ ],
+ ]);
+
+ foreach ([null, 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'] as $userAgent) {
+ $request = $this->actingAs($user);
+ if ($userAgent !== null) {
+ $request = $request->withHeader('User-Agent', $userAgent);
+ }
+ $request->get(route('user.feedback'))
+ ->assertOk()
+ ->assertSee('Accuracy and Reliability')
+ ->assertSee('Accuracy check')
+ ->assertSee('>93%</strong>', false)
+ ->assertSee('>96%</strong>', false)
+ ->assertViewHas('feedbackEvidence', fn ($evidence) => $evidence->accuracy->score === 93);
+ }
+ }
+
  public function test_feedback_center_uses_day_night_visible_and_wrapping_styles(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
@@ -1064,14 +1114,14 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  $this->actingAs($user)
  ->get(route('user.feedback'))
  ->assertOk()
- ->assertSee('css/desktop/user/feedback.css?v=19', false)
+ ->assertSee('css/desktop/user/feedback.css?v=20', false)
  ->assertSee('data-page-style="user-feedback"', false);
 
  $this->actingAs($user)
  ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')
  ->get(route('user.feedback'))
  ->assertOk()
- ->assertSee('css/mobile/user/feedback.css?v=18', false)
+ ->assertSee('css/mobile/user/feedback.css?v=19', false)
  ->assertSee('serverDetectedMobile: true', false);
 
  foreach (['desktop', 'mobile'] as $device) {

@@ -2,7 +2,7 @@
 @section('title', 'Feedback Center')
 
 @push('styles')
-<link rel="stylesheet" href="{{ asset('css/mobile/user/feedback.css?v=18') }}" data-page-style="user-feedback">
+<link rel="stylesheet" href="{{ asset('css/mobile/user/feedback.css?v=19') }}" data-page-style="user-feedback">
 @endpush
 
 @section('content')
@@ -122,17 +122,27 @@
  <div class="feedback-insight-head">
  <span class="feedback-insight-icon" aria-hidden="true"><i class="fa-solid fa-fingerprint"></i></span>
  <div>
- <h5 class="feedback-insight-title" id="feedback-reliability-title">Proof & Reliability</h5>
- <p class="feedback-insight-subtitle">What the review can prove and where it is uncertain.</p>
+ <h5 class="feedback-insight-title" id="feedback-reliability-title">Accuracy and Reliability</h5>
+ <p class="feedback-insight-subtitle">AI score agreement and feedback safeguard coverage.</p>
  </div>
  </div>
  <div class="feedback-reliability-card" style="--reliability-color: {{ $feedbackEvidence->reliability->color }};">
+ <div class="feedback-reliability-metrics">
+ <div>
+ <span class="feedback-section-label">Accuracy check</span>
+ <strong>{{ $feedbackEvidence->accuracy->score === null ? 'Pending' : $feedbackEvidence->accuracy->score.'%' }}</strong>
+ </div>
  <div>
  <span class="feedback-section-label">Reliability</span>
  <strong>{{ $feedbackEvidence->reliability->score === null ? 'Pending' : $feedbackEvidence->reliability->score.'%' }}</strong>
  </div>
+ </div>
+ <p>{{ $feedbackEvidence->accuracy->description }}</p>
  <p>{{ $feedbackEvidence->reliability->description }}</p>
  <div class="feedback-reliability-tags">
+ @if($feedbackEvidence->accuracy->scored_answers > 0)
+ <span>{{ $feedbackEvidence->accuracy->checked_answers }}/{{ $feedbackEvidence->accuracy->scored_answers }} answer score comparisons</span>
+ @endif
  <span>{{ $feedbackEvidence->reliability->version_label }}</span>
  <span>{{ $feedbackEvidence->reliability->quality_label }}</span>
  </div>

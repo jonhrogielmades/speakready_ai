@@ -1156,6 +1156,7 @@ $runtimeOptions['require_overall_feedback'] = ! (bool) $session->game_level_id;
  'answer_alignment' => is_scalar($feedback['answer_alignment']?? null)? trim((string) $feedback['answer_alignment']): null,
  'question_focus' => is_scalar($feedback['question_focus']?? null)? trim((string) $feedback['question_focus']): null,
  'feedback_quality' => is_array($feedback['feedback_quality']?? null)? $feedback['feedback_quality']: [],
+ 'score_calibration' => is_array($feedback['score_calibration']?? null)? $feedback['score_calibration']: [],
  'provider_coaching' => is_array($feedback['provider_coaching']?? null)? $feedback['provider_coaching']: [],
  'is_skipped' => (bool) ($feedback['is_skipped']?? $answer->is_skipped?? false),
  'is_too_short' => (bool) ($feedback['is_too_short']?? false),

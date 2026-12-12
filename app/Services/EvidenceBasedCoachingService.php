@@ -155,6 +155,7 @@ final class EvidenceBasedCoachingService
  'question_tip' => $questionTip,
  'content_alignment' => $contentAlignment,
  'feedback_quality' => $feedbackQuality,
+ 'score_calibration' => is_array($metrics['score_calibration']?? null)? $metrics['score_calibration']: [],
  // Rich presentation keys used by the report UI.
  'delivery' => [
  'status' => $deliveryFeedback['status'],
