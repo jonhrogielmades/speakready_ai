@@ -159,34 +159,25 @@
  <span class="feedback-insight-icon" aria-hidden="true"><i class="fa-solid fa-fingerprint"></i></span>
  <div>
  <h5 class="feedback-insight-title" id="feedback-reliability-title">Accuracy and Reliability</h5>
- <p class="feedback-insight-subtitle">System accuracy and feedback safeguard coverage.</p>
+ <p class="feedback-insight-subtitle">AI feedback evaluations and provider request outcomes.</p>
  </div>
  </div>
- <div class="feedback-reliability-card" style="--reliability-color: {{ $feedbackEvidence ? $feedbackEvidence->reliability->color : '#2563eb' }};">
- <div class="feedback-reliability-metrics" style="{{ $feedbackEvidence ? '' : 'grid-template-columns: minmax(0, 1fr);' }}">
+ <div class="feedback-reliability-card">
+ <div class="feedback-reliability-metrics">
  <div>
  <span class="feedback-section-label">System Accuracy</span>
- <strong>{{ $feedbackSystemAccuracy->score }}%</strong>
+ <strong>{{ $feedbackSystemAccuracy->score === null ? 'Not measured' : $feedbackSystemAccuracy->score.'%' }}</strong>
  </div>
- @if($feedbackEvidence)
  <div>
- <span class="feedback-section-label">Reliability</span>
- <strong>{{ $feedbackEvidence->reliability->score === null ? 'Pending' : $feedbackEvidence->reliability->score.'%' }}</strong>
+ <span class="feedback-section-label">System Reliability</span>
+ <strong>{{ $feedbackSystemReliability->score === null ? 'Not measured' : $feedbackSystemReliability->score.'%' }}</strong>
  </div>
- @endif
  </div>
- <p>{{ $feedbackSystemAccuracy->description }}</p>
- @if($feedbackEvidence)
- <p>{{ $feedbackEvidence->reliability->description }}</p>
- @else
- <p>Complete a mock interview to see the reliability and evidence for your own feedback.</p>
- @endif
+ <p><b>System Accuracy:</b> {{ $feedbackSystemAccuracy->description }}</p>
+ <p><b>System Reliability:</b> {{ $feedbackSystemReliability->description }}</p>
  <div class="feedback-reliability-tags">
  <span>{{ $feedbackSystemAccuracy->coverage_label }}</span>
- @if($feedbackEvidence)
- <span>{{ $feedbackEvidence->reliability->version_label }}</span>
- <span>{{ $feedbackEvidence->reliability->quality_label }}</span>
- @endif
+ <span>{{ $feedbackSystemReliability->coverage_label }}</span>
  </div>
  </div>
  @if($feedbackEvidence)
@@ -196,6 +187,8 @@
  <div><span>Missing Points</span><strong>{{ $feedbackEvidence->proof_stats->missing_points }}</strong></div>
  <div><span>Practice Targets</span><strong>{{ $feedbackEvidence->proof_stats->needs_practice }}</strong></div>
  </div>
+ @else
+ <p class="feedback-feature-empty">Complete a mock interview to see evidence from your own answers here.</p>
  @endif
  </section>
 
@@ -224,7 +217,7 @@
  { element: '#feedbackModulesLikeHero', popover: { title: 'Feedback Center', description: 'Use this page to review completed interviews, proof signals, and practice history.', side: 'bottom', align: 'start' }},
  { element: '#feedbackAiSummary', popover: { title: 'Evidence-Based Summary', description: 'Review the latest score, rating, scenario, summary, and how many answers have supporting proof.', side: 'bottom', align: 'start' }},
  { element: '.feedback-metric-grid', popover: { title: 'Category Breakdown', description: 'Scan the latest category scores to spot which interview skills are strongest or need attention.', side: 'top', align: 'start' }},
- { element: '#feedbackReliability', popover: { title: 'Accuracy and Reliability', description: 'See system accuracy and, after an interview, the reliability safeguards for your feedback.', side: 'top', align: 'start' }},
+ { element: '#feedbackReliability', popover: { title: 'Accuracy and Reliability', description: 'See measured system accuracy and reliability, plus evidence from your interviews after you complete one.', side: 'top', align: 'start' }},
  { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open AI Feedback Review for the latest interview.', side: 'top', align: 'start' }},
  { element: '#feedbackAiSummary .feedback-feature-empty', popover: { title: 'Unlock Summary', description: 'Complete a mock interview to generate your AI feedback summary.', side: 'top', align: 'start' }},
  { element: '#card-practice-history', popover: { title: 'Practice History', description: 'Review completed interviews, scores, and saved feedback using the same session layout as Reports.', side: 'top', align: 'start' }},
@@ -236,7 +229,7 @@
  { element: '#feedbackModulesLikeHero', popover: { title: 'Feedback Center', description: 'Use this page to review completed interviews, proof signals, and practice history.', side: 'bottom', align: 'start' }},
  { element: '#feedbackAiSummary', popover: { title: 'Evidence-Based Summary', description: 'Review the latest score, rating, scenario, summary, and how many answers have supporting proof.', side: 'bottom', align: 'start' }},
  { element: '.feedback-metric-grid', popover: { title: 'Category Breakdown', description: 'Scan the latest category scores to spot which interview skills are strongest or need attention.', side: 'top', align: 'start' }},
- { element: '#feedbackReliability', popover: { title: 'Accuracy and Reliability', description: 'See system accuracy and, after an interview, the reliability safeguards for your feedback.', side: 'top', align: 'start' }},
+ { element: '#feedbackReliability', popover: { title: 'Accuracy and Reliability', description: 'See measured system accuracy and reliability, plus evidence from your interviews after you complete one.', side: 'top', align: 'start' }},
  { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open AI Feedback Review for the latest interview.', side: 'top', align: 'start' }},
  { element: '#feedbackAiSummary .feedback-feature-empty', popover: { title: 'Unlock Summary', description: 'Complete a mock interview to generate your AI feedback summary.', side: 'top', align: 'start' }},
  { element: '#card-practice-history', popover: { title: 'Practice History', description: 'Review completed interviews, scores, and saved feedback using the same session layout as Reports.', side: 'top', align: 'start' }},

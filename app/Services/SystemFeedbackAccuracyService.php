@@ -16,7 +16,7 @@ final class SystemFeedbackAccuracyService
             return $this->result(
                 $benchmark['passed'],
                 $benchmark['total'],
-                $benchmark['cases'].' feedback cases · '.$benchmark['total'].' benchmark checks',
+                $benchmark['passed'].'/'.$benchmark['total'].' benchmark checks passed · '.$benchmark['cases'].' feedback cases',
                 'System feedback accuracy is the share of automated checks passed by AI providers on feedback-generation benchmark and saved-answer comparison cases. It does not measure the factual correctness of every feedback claim.'
             );
         }
@@ -26,26 +26,16 @@ final class SystemFeedbackAccuracyService
             return $this->result(
                 $audit['passed'],
                 $audit['total'],
-                $audit['total'].' provider feedback reviews',
+                $audit['passed'].'/'.$audit['total'].' human-approved provider reviews',
                 'System feedback accuracy uses the share of AI provider feedback approved by human reviewers. This reflects reviewed answers, not every response the system has generated.'
             );
         }
 
-        $saved = $this->savedFeedbackChecks();
-        if ($saved['total'] > 0) {
-            return $this->result(
-                $saved['passed'],
-                $saved['total'],
-                $saved['answers'].' provider answers · '.$saved['total'].' feedback checks',
-                'System feedback accuracy uses internal checks on saved AI provider feedback and user answers. These checks do not independently verify every factual claim.'
-            );
-        }
-
         return (object) [
-            'score' => 0,
+            'score' => null,
             'measured' => false,
-            'coverage_label' => '0 evaluated feedback checks',
-            'description' => 'No provider feedback accuracy measurements have been recorded yet. The 0% display means there are no evaluated checks, not that measured accuracy is zero.',
+            'coverage_label' => 'No accuracy evaluations yet',
+            'description' => 'No feedback benchmark or human-reviewed provider feedback is available, so system accuracy has not been measured.',
         ];
     }
 
@@ -129,45 +119,6 @@ final class SystemFeedbackAccuracyService
             'passed' => (clone $reviewed)->whereIn('audit_status', ['approved', 'archived'])->count(),
             'total' => $reviewed->count(),
         ];
-    }
-
-    private function savedFeedbackChecks(): array
-    {
-        if (! Schema::hasTable('interview_answers')
-            || ! Schema::hasColumn('interview_answers', 'coaching_feedback')
-            || ! Schema::hasColumn('interview_answers', 'ai_provider')) {
-            return ['passed' => 0, 'total' => 0, 'answers' => 0];
-        }
-
-        $passed = 0;
-        $total = 0;
-        $answers = 0;
-        $records = InterviewAnswer::query()
-            ->whereNotNull('ai_provider')
-            ->where('ai_provider', '!=', '')
-            ->whereNotIn('ai_provider', ['local', 'localmodel'])
-            ->whereNotNull('coaching_feedback')
-            ->latest('id')
-            ->limit(200)
-            ->get(['coaching_feedback']);
-
-        foreach ($records as $record) {
-            $checks = data_get($record->coaching_feedback, 'feedback_quality.checks');
-            if (! is_array($checks) || $checks === []) {
-                continue;
-            }
-
-            foreach ($checks as $check) {
-                if (! is_bool($check)) {
-                    continue;
-                }
-                $total++;
-                $passed += (int) $check;
-            }
-            $answers++;
-        }
-
-        return compact('passed', 'total', 'answers');
     }
 
     private function result(int $passed, int $total, string $coverageLabel, string $description): object

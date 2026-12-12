@@ -44,6 +44,7 @@ use App\Services\PracticeStreakService;
 use App\Services\QuestionDatasetProvider;
 use App\Services\QuestionIntentService;
 use App\Services\SystemFeedbackAccuracyService;
+use App\Services\SystemFeedbackReliabilityService;
 use App\Services\TranscriptService;
 use App\Services\TrustworthyAssessmentService;
 use App\Support\AccountNotificationSchema;
@@ -760,6 +761,7 @@ class UserController extends Controller
  $feedbackEvidence = ($feedbackSummary->needs_current_provider_review ?? false)
  ? null : FeedbackEvidencePresenter::forSession($latestFeedbackSession);
  $feedbackSystemAccuracy = app(SystemFeedbackAccuracyService::class)->snapshot();
+ $feedbackSystemReliability = app(SystemFeedbackReliabilityService::class)->snapshot();
 
  $feedbackFilters = [
  'scenario' => $selectedScenario,
@@ -776,6 +778,7 @@ class UserController extends Controller
  'feedbackSummary',
  'feedbackEvidence',
  'feedbackSystemAccuracy',
+ 'feedbackSystemReliability',
  'practiceHistorySessions'
  ));
  }

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\AiProviderEvaluationResult;
 use App\Models\AiProviderEvaluationRun;
+use App\Models\AiProviderLog;
 use App\Models\Feedback;
 use App\Models\GameLevel;
 use App\Models\InterviewAnswer;
@@ -1056,20 +1057,21 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('Evidence-Based Answer Review')
  ->assertSee('Complete a practice interview to generate feedback.')
  ->assertSee('System Accuracy')
- ->assertSee('>0%</strong>', false)
+ ->assertSee('Not measured')
  ->assertViewHas('feedbackSummary', null)
  ->assertViewHas('feedbackEvidence', null)
- ->assertViewHas('feedbackSystemAccuracy', fn ($accuracy) => $accuracy->score === 0 && $accuracy->measured === false);
+ ->assertViewHas('feedbackSystemAccuracy', fn ($accuracy) => $accuracy->score === null && $accuracy->measured === false)
+ ->assertViewHas('feedbackSystemReliability', fn ($reliability) => $reliability->score === null && $reliability->measured === false);
 
  $this->actingAs($user)
  ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')
  ->get(route('user.feedback'))
  ->assertOk()
  ->assertSee('System Accuracy')
- ->assertSee('>0%</strong>', false);
+ ->assertSee('Not measured');
  }
 
- public function test_feedback_center_shows_system_accuracy_on_desktop_and_mobile(): void
+ public function test_feedback_center_shows_measured_system_accuracy_and_reliability_on_desktop_and_mobile(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category('Technical');
@@ -1089,6 +1091,13 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  'status' => $passed === 7 ? 'success' : 'failed',
  'accuracy_score' => $passed * 10,
  'evidence' => ['accuracy_checks_passed' => $passed, 'accuracy_checks_total' => 10],
+ ]);
+ }
+ foreach (['success', 'repaired', 'failed'] as $status) {
+ AiProviderLog::create([
+ 'module' => 'feedback_generation',
+ 'endpoint' => 'openai',
+ 'status' => $status,
  ]);
  }
  $question = Question::create([
@@ -1124,8 +1133,10 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertSee('Accuracy and Reliability')
  ->assertSee('System Accuracy')
  ->assertSee('>65%</strong>', false)
- ->assertSee('>96%</strong>', false)
- ->assertViewHas('feedbackSystemAccuracy', fn ($accuracy) => $accuracy->score === 65);
+ ->assertSee('>67%</strong>', false)
+ ->assertDontSee('>96%</strong>', false)
+ ->assertViewHas('feedbackSystemAccuracy', fn ($accuracy) => $accuracy->score === 65)
+ ->assertViewHas('feedbackSystemReliability', fn ($reliability) => $reliability->score === 67);
  }
  }
 

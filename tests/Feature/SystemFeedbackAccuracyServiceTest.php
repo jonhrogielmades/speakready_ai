@@ -35,10 +35,10 @@ class SystemFeedbackAccuracyServiceTest extends TestCase
 
         $this->assertSame(70, $snapshot->score);
         $this->assertTrue($snapshot->measured);
-        $this->assertSame('3 feedback cases · 20 benchmark checks', $snapshot->coverage_label);
+        $this->assertSame('14/20 benchmark checks passed · 3 feedback cases', $snapshot->coverage_label);
     }
 
-    public function test_it_uses_saved_answer_checks_then_human_reviews_when_no_benchmark_exists(): void
+    public function test_saved_safeguard_checks_do_not_become_accuracy_and_human_reviews_do(): void
     {
         $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
         $category = Category::create([
@@ -63,28 +63,35 @@ class SystemFeedbackAccuracyServiceTest extends TestCase
             'ai_provider' => 'openai',
             'coaching_feedback' => [
                 'feedback_quality' => [
-                    'checks' => ['question_linked' => true, 'answer_evidence_handled' => false],
+                    'checks' => ['question_linked' => true, 'answer_evidence_handled' => true],
                 ],
             ],
         ]);
 
         $saved = app(SystemFeedbackAccuracyService::class)->snapshot();
-        $this->assertSame(50, $saved->score);
-        $this->assertSame('1 provider answers · 2 feedback checks', $saved->coverage_label);
+        $this->assertNull($saved->score);
+        $this->assertFalse($saved->measured);
 
         $answer->forceFill(['audit_status' => 'approved'])->save();
         $reviewed = app(SystemFeedbackAccuracyService::class)->snapshot();
         $this->assertSame(100, $reviewed->score);
-        $this->assertSame('1 provider feedback reviews', $reviewed->coverage_label);
+        $this->assertSame('1/1 human-approved provider reviews', $reviewed->coverage_label);
+
+        $flagged = $answer->replicate();
+        $flagged->audit_status = 'flagged';
+        $flagged->save();
+        $mixed = app(SystemFeedbackAccuracyService::class)->snapshot();
+        $this->assertSame(50, $mixed->score);
+        $this->assertSame('1/2 human-approved provider reviews', $mixed->coverage_label);
     }
 
-    public function test_it_displays_zero_percent_with_no_evaluations_without_claiming_measured_zero_accuracy(): void
+    public function test_it_does_not_invent_a_percentage_without_accuracy_evaluations(): void
     {
         $snapshot = app(SystemFeedbackAccuracyService::class)->snapshot();
 
-        $this->assertSame(0, $snapshot->score);
+        $this->assertNull($snapshot->score);
         $this->assertFalse($snapshot->measured);
-        $this->assertStringContainsString('no evaluated checks', $snapshot->description);
+        $this->assertStringContainsString('has not been measured', $snapshot->description);
     }
 
     private function createEvaluationRun(string $version): AiProviderEvaluationRun
