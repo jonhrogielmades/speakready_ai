@@ -266,6 +266,13 @@ class AiProviderEvaluationService
         ];
     }
 
+    public function hasBenchmarkProviders(): bool
+    {
+        return collect($this->configuredProviders())->contains(
+            fn (array $provider): bool => $provider['is_configured'] && $provider['status'] !== 'inactive'
+        );
+    }
+
     public function runBenchmark(?int $adminId = null): AiProviderEvaluationRun
     {
         AiProviderEvaluationSchema::ensure();

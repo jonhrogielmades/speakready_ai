@@ -117,49 +117,17 @@
  @endif
  </section>
 
- @php($hasSystemMeasurements = $feedbackSystemAccuracy->measured || $feedbackSystemReliability->measured)
- @php($hasFeedbackMeasurements = $hasSystemMeasurements || $feedbackSessionReliability?->measured)
- @if($hasFeedbackMeasurements || $feedbackEvidence)
  <section class="feedback-insight-panel feedback-proof-panel" id="feedbackReliability" aria-labelledby="feedback-reliability-title">
  <div class="feedback-insight-head">
  <span class="feedback-insight-icon" aria-hidden="true"><i class="fa-solid fa-fingerprint"></i></span>
  <div>
- <h5 class="feedback-insight-title" id="feedback-reliability-title">{{ $hasSystemMeasurements ? 'Accuracy and Reliability' : ($hasFeedbackMeasurements ? 'Provider Review Success' : 'Feedback Evidence') }}</h5>
- <p class="feedback-insight-subtitle">{{ $hasFeedbackMeasurements ? 'Measured provider evaluations and review outcomes.' : 'Evidence from your latest interview.' }}</p>
+ <h5 class="feedback-insight-title" id="feedback-reliability-title">Accuracy and Reliability</h5>
+ <p class="feedback-insight-subtitle">Provider benchmark checks and completed feedback outcomes.</p>
  </div>
  </div>
- @if($hasSystemMeasurements)
- <div class="feedback-reliability-card">
- <div class="feedback-reliability-metrics">
- @if($feedbackSystemAccuracy->measured)
- <div>
- <span class="feedback-section-label">System Accuracy</span>
- <strong>{{ $feedbackSystemAccuracy->score }}%</strong>
+ <div id="feedbackSystemMetrics" aria-live="polite">
+ @include('shared.user.feedback-system-metrics')
  </div>
- @endif
- @if($feedbackSystemReliability->measured)
- <div>
- <span class="feedback-section-label">System Reliability</span>
- <strong>{{ $feedbackSystemReliability->score }}%</strong>
- </div>
- @endif
- </div>
- @if($feedbackSystemAccuracy->measured)
- <p><b>System Accuracy:</b> {{ $feedbackSystemAccuracy->description }}</p>
- @endif
- @if($feedbackSystemReliability->measured)
- <p><b>System Reliability:</b> {{ $feedbackSystemReliability->description }}</p>
- @endif
- <div class="feedback-reliability-tags">
- @if($feedbackSystemAccuracy->measured)
- <span>{{ $feedbackSystemAccuracy->coverage_label }}</span>
- @endif
- @if($feedbackSystemReliability->measured)
- <span>{{ $feedbackSystemReliability->coverage_label }}</span>
- @endif
- </div>
- </div>
- @endif
  @if($latestFeedbackSession && $feedbackSessionReliability?->measured)
  <div class="feedback-reliability-card" aria-label="Latest session measurements">
  <p><b>Latest session:</b> Provider answer review outcomes for this interview.</p>
@@ -184,7 +152,6 @@
  </div>
  @endif
  </section>
- @endif
 
  </div>
 
@@ -203,6 +170,7 @@
 </div>
 
 @push('scripts')
+@include('shared.user.feedback-system-metrics-poll')
 <script>
  document.addEventListener("DOMContentLoaded", function() {
  if (typeof window.createSpeakReadyTour!== 'function') return;

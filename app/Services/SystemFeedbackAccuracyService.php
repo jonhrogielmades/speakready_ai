@@ -4,97 +4,86 @@ namespace App\Services;
 
 use App\Models\AiProviderEvaluationResult;
 use App\Models\AiProviderEvaluationRun;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Schema;
 
 final class SystemFeedbackAccuracyService
 {
     public function snapshot(): object
     {
-        $benchmark = $this->benchmarkChecks();
-        if ($benchmark['total'] > 0) {
-            return $this->result(
-                $benchmark['passed'],
-                $benchmark['total'],
-                $benchmark['passed'].'/'.$benchmark['total'].' benchmark checks passed · '.$benchmark['cases'].' feedback cases',
-                'System feedback accuracy is the share of automated checks passed by AI providers on feedback-generation benchmark and saved-answer comparison cases. It does not measure the factual correctness of every feedback claim.'
-            );
+        $evaluations = $this->evaluationCases();
+        if ($evaluations['cases'] > 0) {
+            $coverage = $evaluations['cases'].' provider feedback evaluation cases across '
+                .$evaluations['runs'].' latest run(s)';
+            if ($evaluations['latest_at']) {
+                $coverage .= ' · updated '.$evaluations['latest_at']->timezone((string) config('app.timezone', 'UTC'))
+                    ->format('M j, Y g:i A');
+            }
+
+            return (object) [
+                'score' => (int) round($evaluations['score_sum'] / $evaluations['cases']),
+                'measured' => true,
+                'coverage_label' => $coverage,
+                'description' => 'System feedback accuracy is the average automated accuracy-check score across completed AI provider feedback evaluation cases. Cases that fail to generate feedback score zero. This does not verify every factual claim.',
+            ];
         }
 
         return (object) [
             'score' => null,
             'measured' => false,
-            'coverage_label' => 'No accuracy evaluations yet',
-            'description' => 'No feedback benchmark checks are available, so system accuracy has not been measured.',
+            'coverage_label' => 'No provider feedback evaluations yet',
+            'description' => 'A provider feedback benchmark is needed before system accuracy can be measured.',
         ];
     }
 
-    private function benchmarkChecks(): array
+    private function evaluationCases(): array
     {
         if (! Schema::hasTable('ai_provider_evaluation_runs')
             || ! Schema::hasTable('ai_provider_evaluation_results')
             || ! Schema::hasColumn('ai_provider_evaluation_runs', 'benchmark_version')
             || ! Schema::hasColumn('ai_provider_evaluation_runs', 'status')
-            || ! Schema::hasColumn('ai_provider_evaluation_results', 'evidence')) {
-            return ['passed' => 0, 'total' => 0, 'cases' => 0];
+            || ! Schema::hasColumn('ai_provider_evaluation_results', 'accuracy_score')
+            || ! Schema::hasColumn('ai_provider_evaluation_results', 'task_type')) {
+            return ['score_sum' => 0, 'cases' => 0, 'runs' => 0, 'latest_at' => null];
         }
 
-        $passed = 0;
-        $total = 0;
+        $scoreSum = 0;
         $cases = 0;
+        $runCount = 0;
+        $latestAt = null;
         foreach ([
             AiProviderEvaluationService::BENCHMARK_VERSION,
             AiProviderEvaluationService::USER_REQUEST_COMPARISON_VERSION,
         ] as $version) {
-            $runs = AiProviderEvaluationRun::query()
+            $run = AiProviderEvaluationRun::query()
                 ->where('benchmark_version', $version)
                 ->where('status', 'completed')
-                ->latest('id')
-                ->limit(5)
-                ->get(['id']);
-
-            foreach ($runs as $run) {
-                $runPassed = 0;
-                $runTotal = 0;
-                $runCases = 0;
-                $results = AiProviderEvaluationResult::query()
-                    ->where('run_id', $run->id)
+                ->whereHas('results', fn ($query) => $query
                     ->where('task_type', 'feedback_generation')
-                    ->get(['evidence']);
+                    ->whereBetween('accuracy_score', [0, 100]))
+                ->latest('id')
+                ->first(['id', 'created_at', 'completed_at']);
 
-                foreach ($results as $result) {
-                    $evidence = is_array($result->evidence) ? $result->evidence : [];
-                    $checkTotal = $evidence['accuracy_checks_total'] ?? null;
-                    $checkPassed = $evidence['accuracy_checks_passed'] ?? null;
-                    if (! is_numeric($checkTotal) || ! is_numeric($checkPassed)
-                        || (int) $checkTotal <= 0 || (int) $checkPassed < 0
-                        || (int) $checkPassed > (int) $checkTotal) {
-                        continue;
-                    }
+            if (! $run) {
+                continue;
+            }
 
-                    $runPassed += (int) $checkPassed;
-                    $runTotal += (int) $checkTotal;
-                    $runCases++;
-                }
+            $scores = AiProviderEvaluationResult::query()
+                ->where('run_id', $run->id)
+                ->where('task_type', 'feedback_generation')
+                ->whereBetween('accuracy_score', [0, 100])
+                ->pluck('accuracy_score');
 
-                if ($runTotal > 0) {
-                    $passed += $runPassed;
-                    $total += $runTotal;
-                    $cases += $runCases;
-                    break;
-                }
+            $scoreSum += $scores->sum(fn ($score): float => (float) $score);
+            $cases += $scores->count();
+            $runCount++;
+            $completedAt = $run->completed_at ?? $run->created_at;
+            if ($completedAt instanceof CarbonInterface
+                && (! $latestAt || $completedAt->greaterThan($latestAt))) {
+                $latestAt = $completedAt;
             }
         }
 
-        return compact('passed', 'total', 'cases');
-    }
-
-    private function result(int $passed, int $total, string $coverageLabel, string $description): object
-    {
-        return (object) [
-            'score' => (int) round(($passed / $total) * 100),
-            'measured' => true,
-            'coverage_label' => $coverageLabel,
-            'description' => $description,
-        ];
+        return ['score_sum' => $scoreSum, 'cases' => $cases, 'runs' => $runCount, 'latest_at' => $latestAt];
     }
 }

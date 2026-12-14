@@ -787,6 +787,18 @@ class UserController extends Controller
  ));
  }
 
+ public function feedbackMetrics()
+ {
+ $feedbackSystemAccuracy = app(SystemFeedbackAccuracyService::class)->snapshot();
+ $feedbackSystemReliability = app(SystemFeedbackReliabilityService::class)->snapshot();
+
+ return response()->json([
+ 'html' => view('shared.user.feedback-system-metrics', compact(
+ 'feedbackSystemAccuracy', 'feedbackSystemReliability'
+ ))->render(),
+ ])->header('Cache-Control', 'no-store, private');
+ }
+
  private function feedbackCenterSummary(?InterviewSession $session):?object
  {
  if (! $session) {

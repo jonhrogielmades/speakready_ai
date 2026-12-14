@@ -241,6 +241,7 @@ Route::middleware(['auth', 'user', 'auth.session'])->group(function () {
     Route::post('/notifications/{id}/read', [UserController::class, 'markNotificationAsRead'])->name('user.notifications.read');
     Route::delete('/notifications/{id}', [UserController::class, 'deleteNotification'])->name('user.notifications.delete');
     Route::get('/feedback', [UserController::class, 'feedback'])->name('user.feedback');
+    Route::get('/feedback/metrics', [UserController::class, 'feedbackMetrics'])->name('user.feedback.metrics');
     Route::get('/coach', [UserController::class, 'coach'])->name('user.coach');
     Route::post('/coach/chat', [UserController::class, 'coachChat'])->middleware('throttle:ai')->name('user.coach.chat');
     Route::post('/coach/transcribe', [UserController::class, 'coachTranscribe'])->middleware('throttle:ai-transcribe')->name('user.coach.transcribe');

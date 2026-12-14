@@ -21,6 +21,14 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(10)
             ->onOneServer();
 
+        // Check frequently so a new installation gets its first measurement promptly;
+        // the command runs provider benchmarks only when the last result is stale.
+        $schedule->command('ai:benchmark-feedback')
+            ->everyFiveMinutes()
+            ->withoutOverlapping(120)
+            ->runInBackground()
+            ->onOneServer();
+
         $schedule->command('privacy:prune --force')
             ->dailyAt((string) env('PRIVACY_PRUNE_TIME', '03:15'))
             ->withoutOverlapping(120)

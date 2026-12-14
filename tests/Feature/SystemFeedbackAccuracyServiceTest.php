@@ -18,7 +18,7 @@ class SystemFeedbackAccuracyServiceTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_it_uses_latest_feedback_checks_from_all_providers_including_failed_quality_gates(): void
+    public function test_it_uses_latest_feedback_case_scores_and_counts_failed_generation_as_zero(): void
     {
         $old = $this->createEvaluationRun(AiProviderEvaluationService::BENCHMARK_VERSION);
         $this->createEvaluationResult($old, 'openai', 'feedback_generation', 10, 10);
@@ -27,15 +27,27 @@ class SystemFeedbackAccuracyServiceTest extends TestCase
         $this->createEvaluationResult($benchmark, 'openai', 'feedback_generation', 7, 10);
         $this->createEvaluationResult($benchmark, 'gemini', 'feedback_generation', 3, 5, 'failed');
         $this->createEvaluationResult($benchmark, 'openai', 'question_generation', 10, 10);
+        AiProviderEvaluationResult::create([
+            'run_id' => $benchmark->id,
+            'provider_key' => 'cohere',
+            'provider_name' => 'Cohere',
+            'task_type' => 'feedback_generation',
+            'case_key' => 'provider_error',
+            'status' => 'failed',
+            'accuracy_score' => 0,
+            'evidence' => ['warnings' => ['Provider returned no feedback.']],
+        ]);
+        $this->createEvaluationRun(AiProviderEvaluationService::BENCHMARK_VERSION);
 
         $comparison = $this->createEvaluationRun(AiProviderEvaluationService::USER_REQUEST_COMPARISON_VERSION);
         $this->createEvaluationResult($comparison, 'groq', 'feedback_generation', 4, 5);
 
         $snapshot = app(SystemFeedbackAccuracyService::class)->snapshot();
 
-        $this->assertSame(70, $snapshot->score);
+        $this->assertSame(53, $snapshot->score);
         $this->assertTrue($snapshot->measured);
-        $this->assertSame('14/20 benchmark checks passed · 3 feedback cases', $snapshot->coverage_label);
+        $this->assertStringContainsString('4 provider feedback evaluation cases across 2 latest run(s)', $snapshot->coverage_label);
+        $this->assertStringContainsString('updated ', $snapshot->coverage_label);
     }
 
     public function test_saved_safeguard_checks_and_human_audits_do_not_become_system_accuracy(): void
@@ -91,7 +103,7 @@ class SystemFeedbackAccuracyServiceTest extends TestCase
 
         $this->assertNull($snapshot->score);
         $this->assertFalse($snapshot->measured);
-        $this->assertStringContainsString('has not been measured', $snapshot->description);
+        $this->assertStringContainsString('benchmark is needed', $snapshot->description);
     }
 
     private function createEvaluationRun(string $version): AiProviderEvaluationRun

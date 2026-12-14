@@ -1056,8 +1056,10 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('Answer coaching appears after a completed interview.')
  ->assertDontSee('Evidence-Based Answer Review')
  ->assertSee('Complete a practice interview to generate feedback.')
- ->assertDontSee('System Accuracy')
- ->assertDontSee('System Reliability')
+ ->assertSee('System Accuracy')
+ ->assertSee('System Reliability')
+ ->assertSee('Benchmark needed')
+ ->assertSee('No completed reviews')
  ->assertDontSee('Human Review')
  ->assertDontSee('Goal:')
  ->assertDontSee('Not measured')
@@ -1071,18 +1073,27 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')
  ->get(route('user.feedback'))
  ->assertOk()
- ->assertDontSee('System Accuracy')
- ->assertDontSee('System Reliability')
+ ->assertSee('System Accuracy')
+ ->assertSee('System Reliability')
+ ->assertSee('Benchmark needed')
+ ->assertSee('No completed reviews')
  ->assertDontSee('Human Review Approval')
  ->assertDontSee('Goal:')
  ->assertDontSee('Not measured')
  ->assertDontSee('Latest session measurements');
  }
 
- public function test_feedback_center_hides_unmeasured_accuracy_when_only_reliability_has_observations(): void
+ public function test_feedback_center_explains_missing_accuracy_when_only_reliability_has_observations(): void
  {
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
- foreach (['success', 'repaired', 'failed'] as $status) {
+ $category = $this->category('Technical');
+ foreach (['verified', 'verified', 'failed'] as $index => $status) {
+ $this->completedSessionFor($user, $category, null, now()->subMinutes($index + 1), [
+ 'feedback_status' => $status,
+ ]);
+ }
+ // Provider retries are not distinct feedback deliveries.
+ foreach (['failed', 'failed', 'failed'] as $status) {
  AiProviderLog::create([
  'module' => 'feedback_generation',
  'endpoint' => 'openai',
@@ -1099,7 +1110,8 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertOk()
  ->assertSee('System Reliability')
  ->assertSee('>67%</strong>', false)
- ->assertDontSee('System Accuracy')
+ ->assertSee('System Accuracy')
+ ->assertSee('Benchmark needed')
  ->assertDontSee('Human Review Approval')
  ->assertDontSee('Not measured')
  ->assertDontSee('Goal:');
@@ -1128,11 +1140,9 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  'evidence' => ['accuracy_checks_passed' => $passed, 'accuracy_checks_total' => 10],
  ]);
  }
- foreach (['success', 'repaired', 'failed'] as $status) {
- AiProviderLog::create([
- 'module' => 'feedback_generation',
- 'endpoint' => 'openai',
- 'status' => $status,
+ foreach (['verified', 'verified', 'failed'] as $index => $status) {
+ $this->completedSessionFor($user, $category, null, now()->subHours($index + 1), [
+ 'feedback_status' => $status,
  ]);
  }
  $question = Question::create([
@@ -1181,6 +1191,44 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertViewHas('feedbackSystemReliability', fn ($reliability) => $reliability->score === 67)
  ->assertViewHas('feedbackSessionReliability', fn ($reliability) => $reliability !== null);
  }
+ }
+
+ public function test_feedback_center_metrics_endpoint_reads_current_system_results(): void
+ {
+ $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+ $category = $this->category('Technical');
+ $this->completedSessionFor($user, $category, null, now()->subMinute(), [
+ 'feedback_status' => 'verified',
+ ]);
+
+ $first = $this->actingAs($user)->get(route('user.feedback.metrics'));
+ $first->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+ $this->assertStringContainsString('System Reliability', $first->json('html'));
+ $this->assertStringContainsString('>100%</strong>', $first->json('html'));
+
+ $this->completedSessionFor($user, $category, null, now(), [
+ 'feedback_status' => 'failed',
+ ]);
+ $run = AiProviderEvaluationRun::create([
+ 'benchmark_version' => \App\Services\AiProviderEvaluationService::BENCHMARK_VERSION,
+ 'status' => 'completed',
+ ]);
+ AiProviderEvaluationResult::create([
+ 'run_id' => $run->id,
+ 'provider_key' => 'openai',
+ 'provider_name' => 'OpenAI',
+ 'task_type' => 'feedback_generation',
+ 'case_key' => 'feedback_case',
+ 'status' => 'success',
+ 'accuracy_score' => 80,
+ 'evidence' => ['accuracy_checks_passed' => 8, 'accuracy_checks_total' => 10],
+ ]);
+
+ $second = $this->actingAs($user)->get(route('user.feedback.metrics'));
+ $second->assertOk();
+ $this->assertStringContainsString('System Accuracy', $second->json('html'));
+ $this->assertStringContainsString('>80%</strong>', $second->json('html'));
+ $this->assertStringContainsString('>50%</strong>', $second->json('html'));
  }
 
  public function test_feedback_center_uses_day_night_visible_and_wrapping_styles(): void
@@ -1312,6 +1360,7 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
     && preg_match('/\bfrom\s+[`"]?interview_sessions[`"]?\b/i', $sql) === 1)
    ->reject(fn (string $sql): bool => str_contains(strtolower($sql), 'exists')
     && str_contains(strtolower($sql), 'scores'))
+   ->reject(fn (string $sql): bool => preg_match('/^\s*select\s+count\s*\(/i', $sql) === 1)
    ->values();
 
   $response->assertOk()
