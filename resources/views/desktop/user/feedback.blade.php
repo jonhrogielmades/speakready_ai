@@ -159,7 +159,7 @@
  <span class="feedback-insight-icon" aria-hidden="true"><i class="fa-solid fa-fingerprint"></i></span>
  <div>
  <h5 class="feedback-insight-title" id="feedback-reliability-title">Accuracy and Reliability</h5>
- <p class="feedback-insight-subtitle">Measured AI feedback performance and provider outcomes. Goals are within 80–95%.</p>
+ <p class="feedback-insight-subtitle">System-wide provider evaluations and request outcomes. Goals are within 80–90%.</p>
  </div>
  </div>
  <div class="feedback-reliability-card">
@@ -182,6 +182,27 @@
  <span>{{ $feedbackSystemReliability->coverage_label }}</span>
  </div>
  </div>
+ @if($latestFeedbackSession)
+ <div class="feedback-reliability-card" aria-label="Latest session measurements">
+ <p><b>Latest session:</b> Results from this interview's reviewed answers and provider reviews.</p>
+ <div class="feedback-reliability-metrics">
+ <div>
+ <span class="feedback-section-label">Human Review Approval</span>
+ <strong>{{ $feedbackSessionAccuracy->score === null ? 'Not measured' : $feedbackSessionAccuracy->score.'%' }}</strong>
+ </div>
+ <div>
+ <span class="feedback-section-label">Provider Review Success</span>
+ <strong>{{ $feedbackSessionReliability->score === null ? 'Not measured' : $feedbackSessionReliability->score.'%' }}</strong>
+ </div>
+ </div>
+ <p><b>Human Review Approval:</b> {{ $feedbackSessionAccuracy->description }}</p>
+ <p><b>Provider Review Success:</b> {{ $feedbackSessionReliability->description }}</p>
+ <div class="feedback-reliability-tags">
+ <span>{{ $feedbackSessionAccuracy->coverage_label }}</span>
+ <span>{{ $feedbackSessionReliability->coverage_label }}</span>
+ </div>
+ </div>
+ @endif
  @if($feedbackEvidence)
  <div class="feedback-proof-stat-grid">
  <div><span>Answers</span><strong>{{ $feedbackEvidence->proof_stats->answers }}</strong></div>
