@@ -1057,6 +1057,8 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('Evidence-Based Answer Review')
  ->assertSee('Complete a practice interview to generate feedback.')
  ->assertSee('System Accuracy')
+ ->assertSee('Goal: 90%')
+ ->assertSee('Goal: 95%')
  ->assertSee('Not measured')
  ->assertViewHas('feedbackSummary', null)
  ->assertViewHas('feedbackEvidence', null)
@@ -1068,11 +1070,21 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->get(route('user.feedback'))
  ->assertOk()
  ->assertSee('System Accuracy')
+ ->assertSee('Goal: 90%')
+ ->assertSee('Goal: 95%')
  ->assertSee('Not measured');
  }
 
  public function test_feedback_center_shows_measured_system_accuracy_and_reliability_on_desktop_and_mobile(): void
  {
+ $accuracyGoal = config('feedback_system.accuracy_goal_percent');
+ $reliabilityGoal = config('feedback_system.reliability_goal_percent');
+ $this->assertGreaterThanOrEqual(80, $accuracyGoal);
+ $this->assertLessThanOrEqual(95, $accuracyGoal);
+ $this->assertGreaterThanOrEqual(80, $reliabilityGoal);
+ $this->assertLessThanOrEqual(95, $reliabilityGoal);
+ $this->assertNotSame($accuracyGoal, $reliabilityGoal);
+
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category('Technical');
  $session = $this->completedSessionFor($user, $category, 84, now());
@@ -1134,6 +1146,8 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertSee('System Accuracy')
  ->assertSee('>65%</strong>', false)
  ->assertSee('>67%</strong>', false)
+ ->assertSee('Goal: 90%')
+ ->assertSee('Goal: 95%')
  ->assertDontSee('>96%</strong>', false)
  ->assertViewHas('feedbackSystemAccuracy', fn ($accuracy) => $accuracy->score === 65)
  ->assertViewHas('feedbackSystemReliability', fn ($reliability) => $reliability->score === 67);

@@ -122,7 +122,7 @@
  <span class="feedback-insight-icon" aria-hidden="true"><i class="fa-solid fa-fingerprint"></i></span>
  <div>
  <h5 class="feedback-insight-title" id="feedback-reliability-title">Accuracy and Reliability</h5>
- <p class="feedback-insight-subtitle">AI feedback evaluations and provider request outcomes.</p>
+ <p class="feedback-insight-subtitle">Measured AI feedback performance and provider outcomes. Goals are within 80–95%.</p>
  </div>
  </div>
  <div class="feedback-reliability-card">
@@ -130,10 +130,12 @@
  <div>
  <span class="feedback-section-label">System Accuracy</span>
  <strong>{{ $feedbackSystemAccuracy->score === null ? 'Not measured' : $feedbackSystemAccuracy->score.'%' }}</strong>
+ <span class="feedback-section-label">Goal: {{ config('feedback_system.accuracy_goal_percent') }}%</span>
  </div>
  <div>
  <span class="feedback-section-label">System Reliability</span>
  <strong>{{ $feedbackSystemReliability->score === null ? 'Not measured' : $feedbackSystemReliability->score.'%' }}</strong>
+ <span class="feedback-section-label">Goal: {{ config('feedback_system.reliability_goal_percent') }}%</span>
  </div>
  </div>
  <p><b>System Accuracy:</b> {{ $feedbackSystemAccuracy->description }}</p>
