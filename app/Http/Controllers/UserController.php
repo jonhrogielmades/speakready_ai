@@ -43,7 +43,7 @@ use App\Services\OnboardingVoiceStorage;
 use App\Services\PracticeStreakService;
 use App\Services\QuestionDatasetProvider;
 use App\Services\QuestionIntentService;
-use App\Services\SessionFeedbackMetricsService;
+use App\Services\SessionProviderReviewSuccessService;
 use App\Services\SystemFeedbackAccuracyService;
 use App\Services\SystemFeedbackReliabilityService;
 use App\Services\TranscriptService;
@@ -763,10 +763,8 @@ class UserController extends Controller
  ? null : FeedbackEvidencePresenter::forSession($latestFeedbackSession);
  $feedbackSystemAccuracy = app(SystemFeedbackAccuracyService::class)->snapshot();
  $feedbackSystemReliability = app(SystemFeedbackReliabilityService::class)->snapshot();
- $feedbackSessionMetrics = $latestFeedbackSession
- ? app(SessionFeedbackMetricsService::class)->forSession($latestFeedbackSession) : null;
- $feedbackSessionAccuracy = $feedbackSessionMetrics?->accuracy;
- $feedbackSessionReliability = $feedbackSessionMetrics?->reliability;
+ $feedbackSessionReliability = $latestFeedbackSession
+ ? app(SessionProviderReviewSuccessService::class)->snapshot($latestFeedbackSession) : null;
 
  $feedbackFilters = [
  'scenario' => $selectedScenario,
@@ -784,7 +782,6 @@ class UserController extends Controller
  'feedbackEvidence',
  'feedbackSystemAccuracy',
  'feedbackSystemReliability',
- 'feedbackSessionAccuracy',
  'feedbackSessionReliability',
  'practiceHistorySessions'
  ));

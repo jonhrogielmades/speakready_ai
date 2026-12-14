@@ -1056,10 +1056,11 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertDontSee('Answer coaching appears after a completed interview.')
  ->assertDontSee('Evidence-Based Answer Review')
  ->assertSee('Complete a practice interview to generate feedback.')
- ->assertSee('System Accuracy')
- ->assertSee('Goal: 85%')
- ->assertSee('Goal: 90%')
- ->assertSee('Not measured')
+ ->assertDontSee('System Accuracy')
+ ->assertDontSee('System Reliability')
+ ->assertDontSee('Human Review')
+ ->assertDontSee('Goal:')
+ ->assertDontSee('Not measured')
  ->assertDontSee('Latest session measurements')
  ->assertViewHas('feedbackSummary', null)
  ->assertViewHas('feedbackEvidence', null)
@@ -1070,23 +1071,43 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')
  ->get(route('user.feedback'))
  ->assertOk()
- ->assertSee('System Accuracy')
- ->assertSee('Goal: 85%')
- ->assertSee('Goal: 90%')
- ->assertSee('Not measured')
+ ->assertDontSee('System Accuracy')
+ ->assertDontSee('System Reliability')
+ ->assertDontSee('Human Review Approval')
+ ->assertDontSee('Goal:')
+ ->assertDontSee('Not measured')
  ->assertDontSee('Latest session measurements');
+ }
+
+ public function test_feedback_center_hides_unmeasured_accuracy_when_only_reliability_has_observations(): void
+ {
+ $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
+ foreach (['success', 'repaired', 'failed'] as $status) {
+ AiProviderLog::create([
+ 'module' => 'feedback_generation',
+ 'endpoint' => 'openai',
+ 'status' => $status,
+ ]);
+ }
+
+ foreach ([null, 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'] as $userAgent) {
+ $request = $this->actingAs($user);
+ if ($userAgent !== null) {
+ $request = $request->withHeader('User-Agent', $userAgent);
+ }
+ $request->get(route('user.feedback'))
+ ->assertOk()
+ ->assertSee('System Reliability')
+ ->assertSee('>67%</strong>', false)
+ ->assertDontSee('System Accuracy')
+ ->assertDontSee('Human Review Approval')
+ ->assertDontSee('Not measured')
+ ->assertDontSee('Goal:');
+ }
  }
 
  public function test_feedback_center_shows_measured_system_accuracy_and_reliability_on_desktop_and_mobile(): void
  {
- $accuracyGoal = config('feedback_system.accuracy_goal_percent');
- $reliabilityGoal = config('feedback_system.reliability_goal_percent');
- $this->assertGreaterThanOrEqual(80, $accuracyGoal);
- $this->assertLessThanOrEqual(90, $accuracyGoal);
- $this->assertGreaterThanOrEqual(80, $reliabilityGoal);
- $this->assertLessThanOrEqual(90, $reliabilityGoal);
- $this->assertNotSame($accuracyGoal, $reliabilityGoal);
-
  $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
  $category = $this->category('Technical');
  $session = $this->completedSessionFor($user, $category, 84, now());
@@ -1127,7 +1148,9 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  'question_id' => $question->id,
  'answer_text' => $answerText,
  'score' => 84,
+ 'ai_feedback' => 'The answer describes a verification step.',
  'ai_provider' => 'openai',
+ 'audit_status' => 'approved',
  'coaching_feedback' => [
  'feedback_quality' => ['reliability_percent' => 96],
  'content_alignment' => [
@@ -1148,15 +1171,14 @@ class UserProgressFeedbackReportsAccuracyTest extends TestCase
  ->assertSee('System Accuracy')
  ->assertSee('>65%</strong>', false)
  ->assertSee('>67%</strong>', false)
- ->assertSee('Goal: 85%')
- ->assertSee('Goal: 90%')
- ->assertSee('Latest session measurements')
- ->assertSee('Human Review Approval')
- ->assertSee('Provider Review Success')
+ ->assertDontSee('Goal:')
+ ->assertDontSee('Not measured')
+ ->assertDontSee('Latest session measurements')
+ ->assertDontSee('Human Review Approval')
+ ->assertDontSee('Provider Review Success')
  ->assertDontSee('>96%</strong>', false)
  ->assertViewHas('feedbackSystemAccuracy', fn ($accuracy) => $accuracy->score === 65)
  ->assertViewHas('feedbackSystemReliability', fn ($reliability) => $reliability->score === 67)
- ->assertViewHas('feedbackSessionAccuracy', fn ($accuracy) => $accuracy !== null)
  ->assertViewHas('feedbackSessionReliability', fn ($reliability) => $reliability !== null);
  }
  }

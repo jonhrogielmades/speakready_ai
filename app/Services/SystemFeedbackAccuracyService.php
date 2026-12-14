@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\AiProviderEvaluationResult;
 use App\Models\AiProviderEvaluationRun;
-use App\Models\InterviewAnswer;
 use Illuminate\Support\Facades\Schema;
 
 final class SystemFeedbackAccuracyService
@@ -21,21 +20,11 @@ final class SystemFeedbackAccuracyService
             );
         }
 
-        $audit = $this->humanReview();
-        if ($audit['total'] > 0) {
-            return $this->result(
-                $audit['passed'],
-                $audit['total'],
-                $audit['passed'].'/'.$audit['total'].' human-approved provider reviews',
-                'System feedback accuracy uses the share of AI provider feedback approved by human reviewers. This reflects reviewed answers, not every response the system has generated.'
-            );
-        }
-
         return (object) [
             'score' => null,
             'measured' => false,
             'coverage_label' => 'No accuracy evaluations yet',
-            'description' => 'No feedback benchmark or human-reviewed provider feedback is available, so system accuracy has not been measured.',
+            'description' => 'No feedback benchmark checks are available, so system accuracy has not been measured.',
         ];
     }
 
@@ -97,28 +86,6 @@ final class SystemFeedbackAccuracyService
         }
 
         return compact('passed', 'total', 'cases');
-    }
-
-    private function humanReview(): array
-    {
-        if (! Schema::hasTable('interview_answers')
-            || ! Schema::hasColumn('interview_answers', 'audit_status')
-            || ! Schema::hasColumn('interview_answers', 'ai_provider')) {
-            return ['passed' => 0, 'total' => 0];
-        }
-
-        $reviewed = InterviewAnswer::query()
-            ->whereNotNull('ai_feedback')
-            ->where('ai_feedback', '!=', '')
-            ->whereNotNull('ai_provider')
-            ->where('ai_provider', '!=', '')
-            ->whereNotIn('ai_provider', ['local', 'localmodel'])
-            ->whereIn('audit_status', ['approved', 'archived', 'flagged']);
-
-        return [
-            'passed' => (clone $reviewed)->whereIn('audit_status', ['approved', 'archived'])->count(),
-            'total' => $reviewed->count(),
-        ];
     }
 
     private function result(int $passed, int $total, string $coverageLabel, string $description): object

@@ -154,51 +154,60 @@
  @endif
  </section>
 
+ @php($hasSystemMeasurements = $feedbackSystemAccuracy->measured || $feedbackSystemReliability->measured)
+ @php($hasFeedbackMeasurements = $hasSystemMeasurements || $feedbackSessionReliability?->measured)
+ @if($hasFeedbackMeasurements || $feedbackEvidence)
  <section class="feedback-insight-panel feedback-proof-panel" id="feedbackReliability" aria-labelledby="feedback-reliability-title">
  <div class="feedback-insight-head">
  <span class="feedback-insight-icon" aria-hidden="true"><i class="fa-solid fa-fingerprint"></i></span>
  <div>
- <h5 class="feedback-insight-title" id="feedback-reliability-title">Accuracy and Reliability</h5>
- <p class="feedback-insight-subtitle">System-wide provider evaluations and request outcomes. Goals are within 80–90%.</p>
+ <h5 class="feedback-insight-title" id="feedback-reliability-title">{{ $hasSystemMeasurements ? 'Accuracy and Reliability' : ($hasFeedbackMeasurements ? 'Provider Review Success' : 'Feedback Evidence') }}</h5>
+ <p class="feedback-insight-subtitle">{{ $hasFeedbackMeasurements ? 'Measured provider evaluations and review outcomes.' : 'Evidence from your latest interview.' }}</p>
  </div>
  </div>
+ @if($hasSystemMeasurements)
  <div class="feedback-reliability-card">
  <div class="feedback-reliability-metrics">
+ @if($feedbackSystemAccuracy->measured)
  <div>
  <span class="feedback-section-label">System Accuracy</span>
- <strong>{{ $feedbackSystemAccuracy->score === null ? 'Not measured' : $feedbackSystemAccuracy->score.'%' }}</strong>
- <span class="feedback-section-label">Goal: {{ config('feedback_system.accuracy_goal_percent') }}%</span>
+ <strong>{{ $feedbackSystemAccuracy->score }}%</strong>
  </div>
+ @endif
+ @if($feedbackSystemReliability->measured)
  <div>
  <span class="feedback-section-label">System Reliability</span>
- <strong>{{ $feedbackSystemReliability->score === null ? 'Not measured' : $feedbackSystemReliability->score.'%' }}</strong>
- <span class="feedback-section-label">Goal: {{ config('feedback_system.reliability_goal_percent') }}%</span>
+ <strong>{{ $feedbackSystemReliability->score }}%</strong>
  </div>
+ @endif
  </div>
+ @if($feedbackSystemAccuracy->measured)
  <p><b>System Accuracy:</b> {{ $feedbackSystemAccuracy->description }}</p>
+ @endif
+ @if($feedbackSystemReliability->measured)
  <p><b>System Reliability:</b> {{ $feedbackSystemReliability->description }}</p>
+ @endif
  <div class="feedback-reliability-tags">
+ @if($feedbackSystemAccuracy->measured)
  <span>{{ $feedbackSystemAccuracy->coverage_label }}</span>
+ @endif
+ @if($feedbackSystemReliability->measured)
  <span>{{ $feedbackSystemReliability->coverage_label }}</span>
+ @endif
  </div>
  </div>
- @if($latestFeedbackSession)
+ @endif
+ @if($latestFeedbackSession && $feedbackSessionReliability?->measured)
  <div class="feedback-reliability-card" aria-label="Latest session measurements">
- <p><b>Latest session:</b> Results from this interview's reviewed answers and provider reviews.</p>
+ <p><b>Latest session:</b> Provider answer review outcomes for this interview.</p>
  <div class="feedback-reliability-metrics">
  <div>
- <span class="feedback-section-label">Human Review Approval</span>
- <strong>{{ $feedbackSessionAccuracy->score === null ? 'Not measured' : $feedbackSessionAccuracy->score.'%' }}</strong>
- </div>
- <div>
  <span class="feedback-section-label">Provider Review Success</span>
- <strong>{{ $feedbackSessionReliability->score === null ? 'Not measured' : $feedbackSessionReliability->score.'%' }}</strong>
+ <strong>{{ $feedbackSessionReliability->score }}%</strong>
  </div>
  </div>
- <p><b>Human Review Approval:</b> {{ $feedbackSessionAccuracy->description }}</p>
  <p><b>Provider Review Success:</b> {{ $feedbackSessionReliability->description }}</p>
  <div class="feedback-reliability-tags">
- <span>{{ $feedbackSessionAccuracy->coverage_label }}</span>
  <span>{{ $feedbackSessionReliability->coverage_label }}</span>
  </div>
  </div>
@@ -210,10 +219,9 @@
  <div><span>Missing Points</span><strong>{{ $feedbackEvidence->proof_stats->missing_points }}</strong></div>
  <div><span>Practice Targets</span><strong>{{ $feedbackEvidence->proof_stats->needs_practice }}</strong></div>
  </div>
- @else
- <p class="feedback-feature-empty">Complete a mock interview to see evidence from your own answers here.</p>
  @endif
  </section>
+ @endif
 
  </div>
 
@@ -240,7 +248,7 @@
  { element: '#feedbackModulesLikeHero', popover: { title: 'Feedback Center', description: 'Use this page to review completed interviews, proof signals, and practice history.', side: 'bottom', align: 'start' }},
  { element: '#feedbackAiSummary', popover: { title: 'Evidence-Based Summary', description: 'Review the latest score, rating, scenario, summary, and how many answers have supporting proof.', side: 'bottom', align: 'start' }},
  { element: '.feedback-metric-grid', popover: { title: 'Category Breakdown', description: 'Scan the latest category scores to spot which interview skills are strongest or need attention.', side: 'top', align: 'start' }},
- { element: '#feedbackReliability', popover: { title: 'Accuracy and Reliability', description: 'See measured system accuracy and reliability, plus evidence from your interviews after you complete one.', side: 'top', align: 'start' }},
+ { element: '#feedbackReliability', popover: { title: 'Feedback Evidence and Measurements', description: 'See available system measurements and evidence from your interviews.', side: 'top', align: 'start' }},
  { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open AI Feedback Review for the latest interview.', side: 'top', align: 'start' }},
  { element: '#feedbackAiSummary .feedback-feature-empty', popover: { title: 'Unlock Summary', description: 'Complete a mock interview to generate your AI feedback summary.', side: 'top', align: 'start' }},
  { element: '#card-practice-history', popover: { title: 'Practice History', description: 'Review completed interviews, scores, and saved feedback using the same session layout as Reports.', side: 'top', align: 'start' }},
@@ -252,7 +260,7 @@
  { element: '#feedbackModulesLikeHero', popover: { title: 'Feedback Center', description: 'Use this page to review completed interviews, proof signals, and practice history.', side: 'bottom', align: 'start' }},
  { element: '#feedbackAiSummary', popover: { title: 'Evidence-Based Summary', description: 'Review the latest score, rating, scenario, summary, and how many answers have supporting proof.', side: 'bottom', align: 'start' }},
  { element: '.feedback-metric-grid', popover: { title: 'Category Breakdown', description: 'Scan the latest category scores to spot which interview skills are strongest or need attention.', side: 'top', align: 'start' }},
- { element: '#feedbackReliability', popover: { title: 'Accuracy and Reliability', description: 'See measured system accuracy and reliability, plus evidence from your interviews after you complete one.', side: 'top', align: 'start' }},
+ { element: '#feedbackReliability', popover: { title: 'Feedback Evidence and Measurements', description: 'See available system measurements and evidence from your interviews.', side: 'top', align: 'start' }},
  { element: '.feedback-summary-actions', popover: { title: 'Act On Feedback', description: 'Start another practice session or open AI Feedback Review for the latest interview.', side: 'top', align: 'start' }},
  { element: '#feedbackAiSummary .feedback-feature-empty', popover: { title: 'Unlock Summary', description: 'Complete a mock interview to generate your AI feedback summary.', side: 'top', align: 'start' }},
  { element: '#card-practice-history', popover: { title: 'Practice History', description: 'Review completed interviews, scores, and saved feedback using the same session layout as Reports.', side: 'top', align: 'start' }},

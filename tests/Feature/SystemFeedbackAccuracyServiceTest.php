@@ -38,7 +38,7 @@ class SystemFeedbackAccuracyServiceTest extends TestCase
         $this->assertSame('14/20 benchmark checks passed · 3 feedback cases', $snapshot->coverage_label);
     }
 
-    public function test_saved_safeguard_checks_do_not_become_accuracy_and_human_reviews_do(): void
+    public function test_saved_safeguard_checks_and_human_audits_do_not_become_system_accuracy(): void
     {
         $user = User::factory()->create(['is_admin' => false, 'status' => 'active']);
         $category = Category::create([
@@ -74,15 +74,15 @@ class SystemFeedbackAccuracyServiceTest extends TestCase
 
         $answer->forceFill(['audit_status' => 'approved'])->save();
         $reviewed = app(SystemFeedbackAccuracyService::class)->snapshot();
-        $this->assertSame(100, $reviewed->score);
-        $this->assertSame('1/1 human-approved provider reviews', $reviewed->coverage_label);
+        $this->assertNull($reviewed->score);
+        $this->assertFalse($reviewed->measured);
 
         $flagged = $answer->replicate();
         $flagged->audit_status = 'flagged';
         $flagged->save();
         $mixed = app(SystemFeedbackAccuracyService::class)->snapshot();
-        $this->assertSame(50, $mixed->score);
-        $this->assertSame('1/2 human-approved provider reviews', $mixed->coverage_label);
+        $this->assertNull($mixed->score);
+        $this->assertFalse($mixed->measured);
     }
 
     public function test_it_does_not_invent_a_percentage_without_accuracy_evaluations(): void
